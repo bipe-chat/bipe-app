@@ -2,7 +2,7 @@
 id: 2026-11-06-mac-accounts
 date: 2026-11-06
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1018, bipe-app#487]
 ---
 

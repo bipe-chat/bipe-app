@@ -2,7 +2,7 @@
 id: 2026-11-14-group-link-gaps
 date: 2026-11-14
 kind: improved
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#744, bipe#1068, bipe#1163]
 ---
 

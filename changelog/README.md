@@ -1,56 +1,55 @@
 # Changelog updates
 
-A change a tester can see in the iOS, Android or Mac app gets one file in
-`changelog/updates/`. The changelog groups the files by build. It shows on
-the site (`bipe.chat/versoes/`, built by bipe-web) and opens from
-Configurações › Ajuda › Histórico de versões in the app.
+Bipe follows the house changelog standard:
+[standards/changelog.md](https://github.com/michellzappa/factory/blob/main/standards/changelog.md)
+in michellzappa/factory. Read it for the file format, the words and the gates.
+The tool is `vendor/factory/changelog.mjs` (synced from the factory repo; never
+edit it here). The rules for this repo are in `changelog/config.json`. This
+file holds only what is different in Bipe.
 
-## Write one
+## Bipe facts
 
-Name it `YYYY-MM-DD-short-slug.md`, with today's date and a slug no other
-PR would pick (the PR or issue number helps): `2026-11-02-pr360.md`.
-One file is one change. Two changes are two files.
-
-```markdown
----
-id: 2026-11-02-pr360
-date: 2026-11-02
-kind: fixed
-platforms: [ios, android]
-refs: [bipe-app#360, bipe#965]
----
-
-**Upload preview: the keyboard no longer pushes Send off screen.** Optional
-detail: what a person notices.
-```
-
-- `id` is the file name without `.md`.
-- `kind` is `new` (a person could not do it before), `improved` (it works or
-  reads better), `fixed` (it was broken), or `removed`.
-- `platforms` lists `ios`, `android`, `macos`, or several.
-- `refs` lists PRs and issues, or `[]`.
+- Platforms: `ios`, `android`, `mac`. `web/` and `windows/` are spikes and
+  stay out of the changelog.
+- Refs: `bipe#1582` for an issue in bipe-chat/bipe, `bipe-app#360` for a PR
+  here, `adr-0227` for an ADR.
+- The update files are in English. The page is public: no internal paths, no
+  people's names.
 - Leave `build` out. The build is the one CI makes of the commit that adds
   the file (`tools/version.mjs`: version.json build plus the commit count).
   The changelog groups the builds by version: a version is released when
   `release.yml` tags `releases/<version>` (ADR 0227). The builds after the
-  last release show under the next version, "not released yet".
-- The body starts with a bold headline in English. The page is public: no
-  internal paths, no people's names.
+  last release show under the next version, "not released yet". No file
+  carries `version` (`"version": "none"` in the config).
+- Coverage counts code a tester sees: `ios/`, `android/` and `macos/` source,
+  strings and images. Tests, generated code and build files do not count
+  (`appPaths`, `ignorePaths`). Generated and tooling PR titles need no update
+  (`skipTitle`).
 
-A change nobody sees (CI, tools, docs, generated code, a refactor, web/)
-needs no update. CI (`changelog.yml`) fails a pull request that changes iOS,
-Android or Mac app code and adds no file. When a tester sees nothing, put the
-line `Changelog: none` in the PR description.
+## Where it shows
+
+- The site: `bipe.chat/versoes/` (`/en/versions/`). bipe-web runs
+  `node tools/changelog.mjs --json --ref origin/main` at build time.
+- The apps: Configurações › Ajuda › Histórico de versões on iOS and Android
+  reads the JSON that bipe-web publishes (`versionsData` in bipe-shared
+  `registries/settings.json`). Each app shows the changes for its platform.
+  The Mac app is a feasibility spike that does not ship (ADR 0288), so it has
+  no Version history row yet.
+- The stores: `release.yml` writes the release notes into its job summary
+  from `node tools/changelog.mjs --notes <version> --plain`, and fails when
+  the release has no update.
 
 ## Commands
 
 ```sh
-node tools/changelog.mjs                    # the changelog, newest build first
-node tools/changelog.mjs --since 330        # the builds after 330, for tester notes
-node tools/changelog.mjs --check            # every file is well formed (CI)
-node tools/changelog.mjs --require origin/main  # this branch adds a file if it needs one (CI)
-node tools/changelog.mjs --json --ref origin/main   # what bipe-web renders
-node tools/changelog.mjs --backfill <range> # draft files from commits, then edit them
+node tools/changelog.mjs                          # the changelog, newest build first
+node tools/changelog.mjs --since 330              # the builds after 330, for tester notes
+node tools/changelog.mjs --check                  # the house check plus the build rule (CI)
+node tools/changelog.mjs --json --ref origin/main # what bipe-web renders
+node tools/changelog.mjs --notes 1.0.1 --plain    # store notes of one version ("next": not released yet)
+node tools/changelog.mjs --backfill <range>       # draft files from commits, then edit them
+node vendor/factory/changelog.mjs --require origin/main  # coverage gate (CI)
+node vendor/factory/changelog.mjs --behind        # app commits after the newest update
 ```
 
 ## Backfill

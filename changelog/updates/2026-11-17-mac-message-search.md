@@ -2,7 +2,7 @@
 id: 2026-11-17-mac-message-search
 date: 2026-11-17
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1162, bipe#1222]
 ---
 

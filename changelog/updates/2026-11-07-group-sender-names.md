@@ -2,7 +2,7 @@
 id: 2026-11-07-group-sender-names
 date: 2026-11-07
 kind: fixed
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe-app#502, bipe-shared#441]
 ---
 

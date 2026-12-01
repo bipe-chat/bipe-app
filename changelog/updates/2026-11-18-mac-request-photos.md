@@ -2,7 +2,7 @@
 id: 2026-11-18-mac-request-photos
 date: 2026-11-18
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1164]
 ---
 

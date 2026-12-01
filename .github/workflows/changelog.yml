@@ -2,8 +2,10 @@
 # Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
 # Copyright 2026 Bipe contributors
 
-# A pull request that changes what a tester sees adds a file in changelog/updates/ (changelog/README.md).
-# The line "Changelog: none" in the description opts out; editing the description runs the check again.
+# The house changelog gates (github.com/michellzappa/factory, standards/changelog.md section 4), with the rules in
+# changelog/config.json. Format: every update file and the vendored tool are as the standard says. Coverage: a pull
+# request that changes what a tester sees adds a file in changelog/updates/ (changelog/README.md). The line
+# "Changelog: none" in the description or a commit message opts out; editing the description runs the check again.
 name: changelog
 
 on:
@@ -28,9 +30,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Format
+        run: node tools/changelog.mjs --check
       - name: Update file
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: node tools/changelog.mjs --require "$BASE"
+        run: node vendor/factory/changelog.mjs --require "$BASE"

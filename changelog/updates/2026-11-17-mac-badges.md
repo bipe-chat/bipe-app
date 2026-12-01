@@ -2,7 +2,7 @@
 id: 2026-11-17-mac-badges
 date: 2026-11-17
 kind: improved
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1165]
 ---
 

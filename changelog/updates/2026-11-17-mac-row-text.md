@@ -2,7 +2,7 @@
 id: 2026-11-17-mac-row-text
 date: 2026-11-17
 kind: fixed
-platforms: [macos]
+platforms: [mac]
 refs: []
 ---
 

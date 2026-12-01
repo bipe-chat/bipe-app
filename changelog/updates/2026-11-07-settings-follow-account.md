@@ -2,7 +2,7 @@
 id: 2026-11-07-settings-follow-account
 date: 2026-11-07
 kind: improved
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#1161]
 ---
 

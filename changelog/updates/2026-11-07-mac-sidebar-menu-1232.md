@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-sidebar-menu-1232
 date: 2026-11-07
 kind: fixed
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1232, bipe#1162]
 ---
 
