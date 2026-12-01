@@ -2,7 +2,7 @@
 id: 2026-11-17-news-in-app-language
 date: 2026-11-17
 kind: fixed
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#1567]
 ---
 

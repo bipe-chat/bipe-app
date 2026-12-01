@@ -306,6 +306,8 @@ private struct MacSettingsGroupView: View {
              .chatsAppearance, .chatsColors, .chatsShowMedia, .chatsMediaQuality: return true
         // Spec app-lock: Touch ID unlock while the lock is on and the Mac has Touch ID.
         case .accountBiometricUnlock: return lock.isOn && OwnerCheck.biometricKind != .none
+        // Version history (house changelog standard): the Mac opens the public page, not a native screen.
+        case .helpVersions: return BipeSettingsUrl.versions.url(language: language) != nil
         default: return false
         }
     }
@@ -451,6 +453,8 @@ private struct MacSettingsGroupView: View {
                 Text(BipeStrings.chatsMediaQualityStandard).tag("standard")
                 Text(BipeStrings.chatsMediaQualityHigh).tag("high")
             }
+        case .helpVersions:
+            if let url = BipeSettingsUrl.versions.url(language: language) { Link(row.title, destination: url) }
         default:
             if let url = row.url(language: language) { Link(row.title, destination: url) }
         }

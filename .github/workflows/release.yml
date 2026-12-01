@@ -6,6 +6,7 @@
 # It tags releases/<version> on the commit of that build (tools/version.mjs --release). From the next commit on, the
 # version name is the next odometer value (1.0.1 -> 1.0.2, 1.0.9 -> 1.1.0); nobody edits version.json to bump.
 # The changelog (bipe.chat/versoes) groups the builds under the release. Release one build number on both platforms.
+# The run fails when the release has no changelog update, and writes the store notes into the job summary.
 # Run: gh workflow run release.yml --repo bipe-chat/bipe-app --ref main -f build=<number>
 name: release
 
@@ -45,5 +46,17 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node tools/version.mjs --release "$BUILD" --ref HEAD | tee release.txt
           tag=$(grep -o 'releases/[0-9.]*' release.txt | head -1)
+          version="${tag#releases/}"
+          # The store notes come from the changelog (house standard, section 4.3). A release with no update fails
+          # here, before the tag leaves this runner.
+          node tools/changelog.mjs --notes "$version" --plain > notes.txt
           git push origin "$tag"
-          echo "Released $tag (build $BUILD)" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Released $tag (build $BUILD)"
+            echo
+            echo "Store notes (App Store and Play), from the changelog:"
+            echo
+            echo '```'
+            cat notes.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

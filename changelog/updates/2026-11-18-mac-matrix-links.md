@@ -2,7 +2,7 @@
 id: 2026-11-18-mac-matrix-links
 date: 2026-11-18
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1162]
 ---
 

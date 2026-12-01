@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-notifications
 date: 2026-11-07
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1223]
 ---
 

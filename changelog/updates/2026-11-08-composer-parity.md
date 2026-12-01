@@ -2,7 +2,7 @@
 id: 2026-11-08-composer-parity
 date: 2026-11-08
 kind: fixed
-platforms: [macos, ios, android]
+platforms: [mac, ios, android]
 refs: [bipe#1286, bipe#1162]
 ---
 

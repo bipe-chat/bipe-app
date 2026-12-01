@@ -2,7 +2,7 @@
 id: 2026-11-18-mac-group-details
 date: 2026-11-18
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1163, bipe#1225]
 ---
 

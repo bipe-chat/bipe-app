@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-shared-reactions-1162
 date: 2026-11-07
 kind: new
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#1018, bipe#1162]
 ---
 

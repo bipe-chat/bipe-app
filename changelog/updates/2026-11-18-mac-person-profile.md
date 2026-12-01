@@ -2,7 +2,7 @@
 id: 2026-11-18-mac-person-profile
 date: 2026-11-18
 kind: new
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1225, bipe#1162]
 ---
 

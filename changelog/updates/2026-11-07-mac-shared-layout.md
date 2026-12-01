@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-shared-layout
 date: 2026-11-07
 kind: improved
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1018, bipe#1161, bipe#1162]
 ---
 
