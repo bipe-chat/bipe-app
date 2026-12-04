@@ -354,13 +354,23 @@ function installProfile(home, profile) {
   }
 }
 
+// The device classes an iOS ad hoc profile accepts (App Store Connect API 4.6.1, Device.attributes.deviceClass).
+// The devices list has no filter[deviceClass], and one device of another class makes the whole POST /v1/profiles
+// fail with 409 "Invalid deviceClass for profile type" (main build 945, 3 December 2026, bipe-chat/bipe#1653).
+const ADHOC_DEVICE_CLASSES = ['IPHONE', 'IPAD', 'IPOD'];
+
 export async function signing(call, serial, { home = process.env.HOME, outDir = process.env.RUNNER_TEMP, env = process.env, set = STORE } = {}) {
   const certificate = await findCertificate(call, serial);
   console.log(`certificate ${certificate.attributes.name ?? certificate.attributes.displayName}: expires ${certificate.attributes.expirationDate}`);
   let devices = [];
   if (set.kinds.includes('adhoc')) {
-    devices = (await call('GET', '/v1/devices?filter[platform]=IOS&filter[status]=ENABLED&limit=200')).data;
-    if (devices.length === 0) throw new Error('no enabled iOS devices for the ad hoc profiles');
+    const enabled = (await call('GET', '/v1/devices?filter[platform]=IOS&filter[status]=ENABLED&limit=200')).data;
+    if (enabled.length === 0) throw new Error('no enabled iOS devices for the ad hoc profiles');
+    devices = enabled.filter((d) => ADHOC_DEVICE_CLASSES.includes(d.attributes?.deviceClass));
+    for (const d of enabled.filter((x) => !devices.includes(x))) {
+      console.log(`ad hoc profiles: left out ${d.attributes?.name ?? 'unnamed device'} (class ${d.attributes?.deviceClass ?? 'unknown'})`);
+    }
+    if (devices.length === 0) throw new Error(`no enabled iOS device of a class an ad hoc profile accepts (${enabled.length} left out)`);
     console.log(`devices: ${devices.length}`);
   }
   for (const b of set.bundleIds) {

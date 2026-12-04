@@ -379,7 +379,7 @@ test('asc export options sign manually with the CI profiles', () => {
 });
 
 // A fake App Store Connect API: records the calls, answers from fixed rows.
-function fakeAsc({ certs, devices = [{ id: 'D1' }], oldProfiles = [] }) {
+function fakeAsc({ certs, devices = [{ id: 'D1', attributes: { name: 'iPhone', deviceClass: 'IPHONE' } }], oldProfiles = [] }) {
   const calls = [];
   let n = 0;
   const call = async (method, path, body) => {
@@ -453,6 +453,51 @@ test('asc signing fails without the certificate or without devices', async () =>
   const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
   await assert.rejects(signing(fakeAsc({ certs: [cert] }).call, '2', { home, outDir: home, env: {} }), /no distribution certificate/);
   await assert.rejects(signing(fakeAsc({ certs: [cert], devices: [] }).call, '1', { home, outDir: home, env: {} }), /no enabled iOS devices/);
+});
+
+test('asc signing leaves out devices whose class an iOS ad hoc profile refuses (bipe-chat/bipe#1653)', async () => {
+  const cert = { id: 'C', attributes: { serialNumber: '105A9943', certificateType: 'DISTRIBUTION' } };
+  const devices = [
+    { id: 'D1', attributes: { name: 'iPhone', deviceClass: 'IPHONE' } },
+    { id: 'D2', attributes: { name: 'Vision', deviceClass: 'APPLE_VISION_PRO' } },
+    { id: 'D3', attributes: { name: 'iPad', deviceClass: 'IPAD' } },
+    { id: 'D4', attributes: { name: 'Old iPod', deviceClass: 'IPOD' } },
+    { id: 'D5', attributes: { name: 'No class' } },
+  ];
+  const { call, calls } = fakeAsc({ certs: [cert], devices });
+  const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'bipe-asc-out-'));
+  const lines = [];
+  const log = console.log;
+  console.log = (line) => lines.push(String(line));
+  try {
+    await signing(call, '105A9943', { home, outDir, env: {} });
+  } finally {
+    console.log = log;
+  }
+  const adhoc = calls.filter((c) => c.method === 'POST' && c.body.data.attributes.profileType === 'IOS_APP_ADHOC');
+  assert.equal(adhoc.length, 3);
+  for (const c of adhoc) assert.deepEqual(c.body.data.relationships.devices.data.map((d) => d.id), ['D1', 'D3', 'D4']);
+  assert.deepEqual(lines.filter((l) => l.includes('left out')), [
+    'ad hoc profiles: left out Vision (class APPLE_VISION_PRO)',
+    'ad hoc profiles: left out No class (class unknown)',
+  ]);
+  assert.ok(lines.includes('devices: 3'));
+});
+
+test('asc signing fails when no device has a class an iOS ad hoc profile accepts (bipe-chat/bipe#1653)', async () => {
+  const cert = { id: 'C', attributes: { serialNumber: '105A9943', certificateType: 'DISTRIBUTION' } };
+  const devices = [{ id: 'D2', attributes: { name: 'Vision', deviceClass: 'APPLE_VISION_PRO' } }];
+  const { call, calls } = fakeAsc({ certs: [cert], devices });
+  const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
+  const log = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(signing(call, '105A9943', { home, outDir: home, env: {} }), /no enabled iOS device of a class an ad hoc profile accepts \(1 left out\)/);
+  } finally {
+    console.log = log;
+  }
+  assert.ok(!calls.some((c) => c.method === 'POST'));
 });
 
 test('asc certificates lists development certificates only', async () => {
