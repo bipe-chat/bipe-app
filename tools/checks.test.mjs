@@ -17,7 +17,7 @@ import { checkStrings, findLiterals, isUserText } from './strings.mjs';
 import { provenanceLine, issueLine } from './provenance.mjs';
 import { evaluate, flatNames, matchedTokens, parseCsv, tokenCounts } from './similarity.mjs';
 import { checkSdkVersion, projectPin, resolvedPin, catalogPin } from './sdk-version.mjs';
-import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, idSet, STORE, BETA, BENCH, external, BETA_TEXT } from './asc.mjs';
+import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, distribute, external, trimNotes, changelogNotes, externalNotes, WHATS_NEW_LIMIT, idSet, STORE, BETA, BENCH, BETA_TEXT } from './asc.mjs';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 function tree(files) {
@@ -652,7 +652,7 @@ test('version: build number is the base plus the commit count, above the highest
 });
 
 // External testing (bipe-chat/bipe#658).
-function externalAsc({ appLocs = [], appReview = {}, storeLocs = [], storeReview = {}, groups = [], state = 'READY_FOR_BETA_SUBMISSION' }) {
+function externalAsc({ appLocs = [], appReview = {}, storeLocs = [], storeReview = {}, groups = [], state = 'READY_FOR_BETA_SUBMISSION', buildLocs = [] }) {
   const calls = [];
   const bodies = {};
   const rows = {
@@ -665,7 +665,7 @@ function externalAsc({ appLocs = [], appReview = {}, storeLocs = [], storeReview
     '/v1/apps/S/betaAppReviewDetail': { id: 'RS', attributes: storeReview },
     '/v1/builds?filter[app]=N&filter[version]=300&limit=10': [{ id: 'B' }],
     '/v1/builds/B/buildBetaDetail': { attributes: { externalBuildState: state } },
-    '/v1/builds/B/betaBuildLocalizations?limit=50': [],
+    '/v1/builds/B/betaBuildLocalizations?limit=50': buildLocs,
   };
   const call = async (method, path, body) => {
     calls.push(`${method} ${path}`);
@@ -711,11 +711,13 @@ test('asc external without the variable only reads', async () => {
 test('asc external copies the fork beta record (chat.bipe.app.dev) review details, makes the group and submits the build', async () => {
   const storeLocs = [{ id: 'SL', attributes: { locale: 'pt-BR', feedbackEmail: 'beta@example.org', description: 'fork text' } }];
   const { call, calls, bodies } = externalAsc({ storeLocs, storeReview: CONTACT });
-  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null }));
+  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
   const loc = bodies['POST /v1/betaAppLocalizations'].data.attributes;
   assert.equal(loc.feedbackEmail, 'beta@example.org');
   assert.equal(loc.description, 'fork text');
   assert.equal(loc.privacyPolicyUrl, BETA_TEXT.privacyPolicyUrl);
+  // The API attribute is whatsNew, not whatToTest (bipe-chat/bipe#1630).
+  assert.deepEqual(bodies['POST /v1/betaBuildLocalizations'].data.attributes, { locale: 'pt-BR', whatsNew: '• Something new' });
   assert.equal(bodies['PATCH /v1/betaAppReviewDetails/R'].data.attributes.demoAccountPassword, 'secret-demo');
   assert.equal(bodies['POST /v1/betaGroups'].data.attributes.publicLinkEnabled, false);
   assert.ok(calls.includes('POST /v1/betaGroups/G/relationships/builds'));
@@ -729,11 +731,93 @@ test('asc external copies the fork beta record (chat.bipe.app.dev) review detail
 test('asc external does not submit when review details are missing, and turns the public link on only', async () => {
   const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
   const { call, calls, bodies } = externalAsc({ groups });
-  const { result } = await quiet(() => external(call, '300', { enable: true, publicLink: true, summary: null }));
+  const { result } = await quiet(() => external(call, '300', { enable: true, publicLink: true, summary: null, notes: '• Something new' }));
   assert.equal(bodies['PATCH /v1/betaGroups/G'].data.attributes.publicLinkEnabled, true);
   assert.ok(!calls.includes('POST /v1/betaAppReviewSubmissions'));
   assert.ok(result.missing.includes('review contactEmail'));
   assert.ok(result.missing.includes('beta app feedbackEmail (pt-BR)'));
+});
+
+test('asc external replaces the fixed line of an internal build with the changelog notes (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest } }];
+  const { call, calls, bodies } = externalAsc({ groups, buildLocs, appReview: CONTACT });
+  await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.deepEqual(bodies['PATCH /v1/betaBuildLocalizations/BL'].data.attributes, { whatsNew: '• Something new' });
+  assert.ok(!calls.includes('POST /v1/betaBuildLocalizations'));
+});
+
+test('asc external writes no What to Test when the notes are already there (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: '• Something new' } }];
+  const { call, calls } = externalAsc({ groups, buildLocs, appReview: CONTACT });
+  await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.ok(!calls.some((c) => c.includes('betaBuildLocalizations') && !c.startsWith('GET ')));
+});
+
+test('asc external still submits when the notes are rejected (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest } }];
+  const storeLocs = [{ id: 'SL', attributes: { locale: 'pt-BR', feedbackEmail: 'beta@example.org', description: 'd' } }];
+  const { call: base, calls } = externalAsc({ groups, buildLocs, storeLocs, storeReview: CONTACT });
+  const call = async (method, path, body) => {
+    if (method === 'PATCH' && path === '/v1/betaBuildLocalizations/BL') {
+      calls.push(`${method} ${path}`);
+      throw new Error('PATCH /v1/betaBuildLocalizations/BL failed: 409');
+    }
+    return base(method, path, body);
+  };
+  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.ok(calls.includes('POST /v1/betaAppReviewSubmissions'));
+  assert.equal(result.state, 'WAITING_FOR_BETA_REVIEW');
+  assert.match(out, /What to Test for build 300 not set/);
+});
+
+test('asc distribute gives an internal build the fixed line and leaves an existing text alone (bipe-chat/bipe#1630)', async () => {
+  const make = (buildLocs) => {
+    const calls = [];
+    const bodies = {};
+    const rows = {
+      '/v1/apps?filter[bundleId]=chat.bipe.app': [{ id: 'N', attributes: { bundleId: 'chat.bipe.app' } }],
+      '/v1/builds?filter[app]=N&filter[version]=300&limit=10': [{ id: 'B', attributes: { processingState: 'VALID' } }],
+      '/v1/apps/N/betaGroups?limit=200': [{ id: 'I', attributes: { name: 'Bipe team', isInternalGroup: true, hasAccessToAllBuilds: true } }],
+      '/v1/builds/B/betaBuildLocalizations?limit=50': buildLocs,
+    };
+    const call = async (method, path, body) => {
+      calls.push(`${method} ${path}`);
+      bodies[`${method} ${path}`] = body;
+      if (method === 'GET') {
+        if (!(path in rows)) throw new Error(`unexpected GET ${path}`);
+        return { data: rows[path] };
+      }
+      return { data: { id: 'BL', attributes: body.data.attributes } };
+    };
+    return { call, calls, bodies };
+  };
+  const fresh = make([]);
+  await quiet(() => distribute(fresh.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.deepEqual(fresh.bodies['POST /v1/betaBuildLocalizations'].data.attributes, { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest });
+  const existing = make([{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: 'already there' } }]);
+  await quiet(() => distribute(existing.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.ok(!existing.calls.some((c) => !c.startsWith('GET ')));
+});
+
+test('asc trimNotes keeps the newest lines within the limit (bipe-chat/bipe#1630)', () => {
+  const notes = ['newest', 'middle', 'oldest'].join('\n');
+  assert.equal(trimNotes(notes, 13), 'newest\nmiddle');
+  assert.equal(trimNotes(notes, 12), 'newest');
+  assert.equal(trimNotes('x'.repeat(20), 5), 'xxxxx');
+  assert.equal(trimNotes('', 10), '');
+  assert.equal(trimNotes('a\n\n  \nb', 10), 'a\nb');
+});
+
+test('asc external notes come from the changelog tool and fit the field (bipe-chat/bipe#1630)', () => {
+  const raw = changelogNotes();
+  assert.ok(raw.length > 0);
+  const notes = trimNotes(raw);
+  assert.ok(notes.length > 0 && notes.length <= WHATS_NEW_LIMIT);
+  assert.equal(notes.split('\n')[0], raw.split('\n')[0]);
+  assert.equal(externalNotes(), notes);
 });
 
 test('asc beta set is the fork TestFlight app and is never changed', () => {
@@ -754,7 +838,7 @@ test('asc external on the beta set uses its own external group and copies nothin
     '/v1/apps/S/betaAppReviewDetail': { id: 'R', attributes: CONTACT },
     '/v1/builds?filter[app]=S&filter[version]=300&limit=10': [{ id: 'B' }],
     '/v1/builds/B/buildBetaDetail': { attributes: { externalBuildState: 'READY_FOR_BETA_SUBMISSION' } },
-    '/v1/builds/B/betaBuildLocalizations?limit=50': [{ id: 'BL', attributes: { locale: 'pt-BR', whatToTest: 'x' } }],
+    '/v1/builds/B/betaBuildLocalizations?limit=50': [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: 'x' } }],
   };
   const call = async (method, path) => {
     calls.push(`${method} ${path}`);
@@ -764,7 +848,7 @@ test('asc external on the beta set uses its own external group and copies nothin
     }
     return { data: {} };
   };
-  const { result, out } = await quiet(() => external(call, '300', { set: BETA, enable: true, summary: null }));
+  const { result, out } = await quiet(() => external(call, '300', { set: BETA, enable: true, summary: null, notes: 'x' }));
   assert.deepEqual(calls.filter((c) => !c.startsWith('GET ')), ['POST /v1/betaGroups/A/relationships/builds', 'POST /v1/betaAppReviewSubmissions']);
   assert.equal(result.group.attributes.name, 'Amigos');
   assert.match(out, /public link https:\/\/testflight\.apple\.com\/join\/x/);
@@ -781,7 +865,7 @@ test('asc external still submits when What to Test is rejected', async () => {
     }
     return base(method, path, body);
   };
-  const { result } = await quiet(() => external(call, '300', { enable: true, summary: null }));
+  const { result } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
   assert.ok(calls.includes('POST /v1/betaAppReviewSubmissions'));
   assert.equal(result.state, 'WAITING_FOR_BETA_REVIEW');
 });

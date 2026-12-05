@@ -15,7 +15,9 @@
 //                                        export options (bipe-chat/bipe#585).
 //   node tools/asc.mjs external <n>      Reports external testing; with BIPE_EXTERNAL_TESTING=true
 //                                        adds build <n> to the external group and submits it to
-//                                        beta review (bipe-chat/bipe#658).
+//                                        beta review (bipe-chat/bipe#658). The build's "What to Test"
+//                                        then comes from the changelog (house store standard §5,
+//                                        bipe-chat/bipe#1630).
 //   node tools/asc.mjs certificates      Lists the team's development certificates. Never
 //                                        revokes one.
 //   node tools/asc.mjs store-ids [<n>]   Read only (bipe-chat/bipe#602, #604): the bundle IDs
@@ -30,16 +32,23 @@
 //                                        the declaration and needs no key. Else it writes the iPhone
 //                                        declaration of the ID set's app as a draft; only --publish shows
 //                                        it on the App Store page (after the hand test, bipe-chat/bipe#505).
+//   node tools/asc.mjs privacy [<appstore.md>]
+//                                        Prints the ## App Privacy answers of bipe-shared
+//                                        product/appstore.md (default ../bipe-shared/product/appstore.md).
+//                                        The API has no route for them: MZ enters them by hand
+//                                        (bipe-chat/bipe#1630). Needs no key.
 // Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (path of the .p8 key). BIPE_ID_SET picks the
 // ID set; the default is store, the release app chat.bipe.app (record "Bipe", ADR 0178). On the store
 // and beta sets the script never registers a bundle ID, never changes a capability and never creates
 // an app record. The script never creates an app record on any set.
 // The script never prints the key or the token.
 
+import { execFileSync } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { isMain } from './lib.mjs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isMain, REPO_ROOT } from './lib.mjs';
 
 export const API = 'https://api.appstoreconnect.apple.com';
 export const INTERNAL_GROUP = 'Bipe team';
@@ -281,6 +290,19 @@ export async function distribute(call, buildNumber, { timeoutMs = 60 * 60 * 1000
     });
     console.log(`internal group ${group.attributes.name}: build ${buildNumber} added`);
   }
+  // A build that stays in the internal group keeps the fixed line (house store standard §5, bipe-chat/bipe#1630).
+  // external() replaces it with the changelog notes when the build goes to the external group.
+  try {
+    const bl = (await call('GET', `/v1/builds/${build.id}/betaBuildLocalizations?limit=50`)).data.find((l) => l.attributes.locale === BETA_LOCALE);
+    if (!bl) {
+      await call('POST', '/v1/betaBuildLocalizations', {
+        data: { type: 'betaBuildLocalizations', attributes: { locale: BETA_LOCALE, whatsNew: BETA_TEXT.whatToTest }, relationships: { build: { data: { type: 'builds', id: build.id } } } },
+      });
+      console.log(`build ${buildNumber}: What to Test set to the fixed line`);
+    }
+  } catch (err) {
+    console.error(`::warning::What to Test for build ${buildNumber} not set: ${err.message}`);
+  }
   return { app, build, group };
 }
 
@@ -481,6 +503,39 @@ export const BETA_TEXT = {
 // Records to copy beta information from, in order: the fork's store app, then its beta app
 // "Bipe Chat" (chat.bipe.app.dev, external group "Amigos"). Both are read only.
 export const BETA_SOURCES = [STORE.appId, BETA.appId];
+
+// The house store standard §5 (bipe-chat/bipe#1630): the notes of a build that goes to an external group come
+// from the changelog tool, never from a constant or the listing file. Nobody writes release notes into
+// product/appstore.md. A build that stays internal keeps the fixed line BETA_TEXT.whatToTest.
+export const WHATS_NEW_LIMIT = 4000;
+export function changelogNotes(root = REPO_ROOT) {
+  return execFileSync(process.execPath, [join(root, 'vendor/factory/changelog.mjs'), '--notes', 'next', '--plain'], { encoding: 'utf8', maxBuffer: 64 << 20 }).trim();
+}
+// Apple documents 4000 characters for the field; the OpenAPI file states no maximum (unverified, 4 December 2026).
+// "next" holds every update since the last release, newest first, so the trim keeps the newest lines.
+export function trimNotes(text, limit = WHATS_NEW_LIMIT) {
+  const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  const kept = [];
+  let size = 0;
+  for (const line of lines) {
+    const add = line.length + (kept.length ? 1 : 0);
+    if (size + add > limit) break;
+    kept.push(line);
+    size += add;
+  }
+  return kept.length ? kept.join('\n') : (lines[0] ?? '').slice(0, limit);
+}
+// A changelog tool that fails, or has no notes, falls back to the fixed line: the testers still get a text.
+export function externalNotes(root = REPO_ROOT) {
+  try {
+    const notes = trimNotes(changelogNotes(root));
+    if (notes) return notes;
+    console.error('::warning::the changelog has no notes for the next version; using the fixed line');
+  } catch (err) {
+    console.error(`::warning::changelog notes failed (${err.message}); using the fixed line`);
+  }
+  return BETA_TEXT.whatToTest;
+}
 const LOCALIZATION_FIELDS = ['description', 'feedbackEmail', 'marketingUrl', 'privacyPolicyUrl'];
 const REVIEW_FIELDS = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail', 'demoAccountName', 'demoAccountPassword', 'demoAccountRequired', 'notes'];
 const REVIEW_REQUIRED = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail'];
@@ -488,7 +543,7 @@ const empty = (v) => v === null || v === undefined || v === '';
 // The fork's record can lack a resource; a 404 there means "nothing to copy".
 const orNull = (p) => p.catch((err) => { if (err.status === 404) return { data: null }; throw err; });
 
-export async function external(call, buildNumber, { enable = false, publicLink = false, set = STORE, summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
+export async function external(call, buildNumber, { enable = false, publicLink = false, set = STORE, summary = process.env.GITHUB_STEP_SUMMARY, notes = null } = {}) {
   const app = await findApp(call, set);
   if (!app) throw new Error(`no app record for ${set.appId}`);
   const missing = [];
@@ -561,16 +616,20 @@ export async function external(call, buildNumber, { enable = false, publicLink =
     state = (await call('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data?.attributes?.externalBuildState ?? null;
     if (enable && group) {
       const bl = (await call('GET', `/v1/builds/${build.id}/betaBuildLocalizations?limit=50`)).data.find((l) => l.attributes.locale === BETA_LOCALE);
-      if (!bl) {
-        // "What to Test" is optional for beta review. On 26 Oct 2026 the API rejected the attribute (409
-        // ENTITY_ERROR.ATTRIBUTE.UNKNOWN), so a failure here warns and the build still goes to review.
-        try {
+      // "What to Test" is optional for beta review. The API attribute is whatsNew: on 26 Oct 2026 the attribute
+      // whatToTest was rejected (409 ENTITY_ERROR.ATTRIBUTE.UNKNOWN). A failure here warns and the build still
+      // goes to review. The internal step wrote the fixed line; an external build gets the changelog notes.
+      const whatsNew = notes ?? externalNotes();
+      try {
+        if (!bl) {
           await call('POST', '/v1/betaBuildLocalizations', {
-            data: { type: 'betaBuildLocalizations', attributes: { locale: BETA_LOCALE, whatToTest: BETA_TEXT.whatToTest }, relationships: { build: { data: { type: 'builds', id: build.id } } } },
+            data: { type: 'betaBuildLocalizations', attributes: { locale: BETA_LOCALE, whatsNew }, relationships: { build: { data: { type: 'builds', id: build.id } } } },
           });
-        } catch (err) {
-          console.error(`::warning::What to Test for build ${buildNumber} not set: ${err.message}`);
+        } else if (bl.attributes.whatsNew !== whatsNew) {
+          await call('PATCH', `/v1/betaBuildLocalizations/${bl.id}`, { data: { type: 'betaBuildLocalizations', id: bl.id, attributes: { whatsNew } } });
         }
+      } catch (err) {
+        console.error(`::warning::What to Test for build ${buildNumber} not set: ${err.message}`);
       }
       await call('POST', `/v1/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] });
       if (state === 'READY_FOR_BETA_SUBMISSION' && !missing.length) {
@@ -610,6 +669,16 @@ async function main([cmd, arg, ...rest]) {
     console.log(`Declaration ${result.id} for ${set.appId}: ${result.published ? 'published' : 'draft (not on the App Store page; --publish shows it)'}`);
     return 0;
   }
+  if (cmd === 'privacy') {
+    // The App Privacy answers have no API route: MZ enters them by hand from this printout (bipe-chat/bipe#1630).
+    const shared = resolve(process.env.BIPE_SHARED ?? join(REPO_ROOT, '../bipe-shared'));
+    const path = arg && !arg.startsWith('--') ? arg : join(shared, 'product/appstore.md');
+    const { parseAppstore } = await import(pathToFileURL(join(shared, 'tools/lib/appstore.mjs')).href);
+    const privacy = parseAppstore(readFileSync(path, 'utf8')).other['App Privacy'];
+    if (!privacy?.lead) throw new Error(`${path} has no ## App Privacy section`);
+    console.log(privacy.lead);
+    return 0;
+  }
   const call = client();
   const set = idSet(process.env.BIPE_ID_SET || 'store');
   if (cmd === 'prepare') {
@@ -646,7 +715,7 @@ async function main([cmd, arg, ...rest]) {
     }
     return 0;
   }
-  console.error('usage: [BIPE_ID_SET=store|beta|bench] node tools/asc.mjs prepare | distribute <build-number> | external <build-number> | signing <serial> | certificates | store-ids [<build-number>] | accessibility [--dry-run] [--publish] [<appstore.md>]');
+  console.error('usage: [BIPE_ID_SET=store|beta|bench] node tools/asc.mjs prepare | distribute <build-number> | external <build-number> | signing <serial> | certificates | store-ids [<build-number>] | accessibility [--dry-run] [--publish] [<appstore.md>] | privacy [<appstore.md>]');
   return 2;
 }
 
