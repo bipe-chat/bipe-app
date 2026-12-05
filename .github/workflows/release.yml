@@ -29,6 +29,9 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,13 +41,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Tag the release
+      # The tag is made on the runner first. A red commit never leaves it (bipe-chat/bipe#1628).
+      - name: Tag the release and check that its commit is green
         env:
           BUILD: ${{ inputs.build }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node tools/version.mjs --release "$BUILD" --ref HEAD | tee release.txt
+          tag=$(grep -o 'releases/[0-9.]*' release.txt | head -1)
+          node tools/check-release-green.mjs "$(git rev-parse "$tag^{commit}")"
+      - name: Push the tag and write the store notes
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
           tag=$(grep -o 'releases/[0-9.]*' release.txt | head -1)
           version="${tag#releases/}"
           # The store notes come from the changelog (house standard, section 4.3). A release with no update fails
