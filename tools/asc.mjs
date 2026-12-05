@@ -291,6 +291,7 @@ export async function distribute(call, buildNumber, { timeoutMs = 60 * 60 * 1000
     console.log(`internal group ${group.attributes.name}: build ${buildNumber} added`);
   }
   // A build that stays in the internal group keeps the fixed line (house store standard §5, bipe-chat/bipe#1630).
+  // App Store Connect makes an empty pt-BR localization for every build, so the line also fills an empty text.
   // external() replaces it with the changelog notes when the build goes to the external group.
   try {
     const bl = (await call('GET', `/v1/builds/${build.id}/betaBuildLocalizations?limit=50`)).data.find((l) => l.attributes.locale === BETA_LOCALE);
@@ -298,7 +299,10 @@ export async function distribute(call, buildNumber, { timeoutMs = 60 * 60 * 1000
       await call('POST', '/v1/betaBuildLocalizations', {
         data: { type: 'betaBuildLocalizations', attributes: { locale: BETA_LOCALE, whatsNew: BETA_TEXT.whatToTest }, relationships: { build: { data: { type: 'builds', id: build.id } } } },
       });
-      console.log(`build ${buildNumber}: What to Test set to the fixed line`);
+      console.log(`What to Test for build ${buildNumber}: fixed line`);
+    } else if (empty(bl.attributes.whatsNew)) {
+      await call('PATCH', `/v1/betaBuildLocalizations/${bl.id}`, { data: { type: 'betaBuildLocalizations', id: bl.id, attributes: { whatsNew: BETA_TEXT.whatToTest } } });
+      console.log(`What to Test for build ${buildNumber}: empty text set to the fixed line`);
     }
   } catch (err) {
     console.error(`::warning::What to Test for build ${buildNumber} not set: ${err.message}`);
@@ -625,8 +629,10 @@ export async function external(call, buildNumber, { enable = false, publicLink =
           await call('POST', '/v1/betaBuildLocalizations', {
             data: { type: 'betaBuildLocalizations', attributes: { locale: BETA_LOCALE, whatsNew }, relationships: { build: { data: { type: 'builds', id: build.id } } } },
           });
+          console.log(`What to Test for build ${buildNumber}: changelog notes, ${whatsNew.length} characters`);
         } else if (bl.attributes.whatsNew !== whatsNew) {
           await call('PATCH', `/v1/betaBuildLocalizations/${bl.id}`, { data: { type: 'betaBuildLocalizations', id: bl.id, attributes: { whatsNew } } });
+          console.log(`What to Test for build ${buildNumber}: changelog notes, ${whatsNew.length} characters`);
         }
       } catch (err) {
         console.error(`::warning::What to Test for build ${buildNumber} not set: ${err.message}`);
