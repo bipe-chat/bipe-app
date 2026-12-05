@@ -69,7 +69,7 @@ enum class BipeSettingsRow(
     CHATS_STICKER_SUGGESTIONS("chats.stickerSuggestions", BipeSettingsRowKind.SWITCH, R.string.bipe_chats_sticker_suggestions, R.string.bipe_chats_sticker_suggestions_footer, "planned:841", null, null),
     CHATS_LIVE_LOCATION("chats.liveLocation", BipeSettingsRowKind.LINK, R.string.bipe_chats_live_location, R.string.bipe_chats_live_location_footer, null, null, null),
     CHATS_YEAR_RECAP("chats.yearRecap", BipeSettingsRowKind.LINK, R.string.bipe_year_recap_title, null, null, null, null),
-    HELP_DOCS("help.docs", BipeSettingsRowKind.URL, R.string.bipe_help_center, null, null, "https://bipe.chat/docs/", "https://bipe.chat/en/docs/"),
+    HELP_DOCS("help.docs", BipeSettingsRowKind.URL, R.string.bipe_help_center, null, null, "https://bipe.chat/ajuda/", "https://bipe.chat/en/help/"),
     HELP_SUPPORT("help.support", BipeSettingsRowKind.ACTION, R.string.bipe_settings_support, null, null, null, null),
     HELP_REPORT_PROBLEM("help.reportProblem", BipeSettingsRowKind.ACTION, R.string.bipe_help_report_problem, null, null, null, null),
     HELP_TERMS("help.terms", BipeSettingsRowKind.URL, R.string.bipe_help_terms, null, null, "https://bipe.chat/termos/", "https://bipe.chat/en/terms/"),
@@ -84,7 +84,7 @@ enum class BipeSettingsRow(
 
 /** The bipe.chat pages of `urls`, for a screen that links a page outside a url row. */
 enum class BipeSettingsUrl(val pt: String, val en: String) {
-    DOCS("https://bipe.chat/docs/", "https://bipe.chat/en/docs/"),
+    DOCS("https://bipe.chat/ajuda/", "https://bipe.chat/en/help/"),
     TERMS("https://bipe.chat/termos/", "https://bipe.chat/en/terms/"),
     PRIVACY("https://bipe.chat/privacidade/", "https://bipe.chat/en/privacy/"),
     WHO_CAN_READ("https://bipe.chat/quem-pode-ler/", "https://bipe.chat/en/who-can-read/"),

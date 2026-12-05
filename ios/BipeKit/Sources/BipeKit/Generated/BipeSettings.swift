@@ -353,7 +353,7 @@ public enum BipeSettingsRow: String, CaseIterable, Sendable {
         switch self {
         case .privacyWhatBipeKeeps: URL(string: language == "pt" ? "https://bipe.chat/lgpd/" : "https://bipe.chat/en/lgpd/")
         case .privacyWhoCanRead: URL(string: language == "pt" ? "https://bipe.chat/quem-pode-ler/" : "https://bipe.chat/en/who-can-read/")
-        case .helpDocs: URL(string: language == "pt" ? "https://bipe.chat/docs/" : "https://bipe.chat/en/docs/")
+        case .helpDocs: URL(string: language == "pt" ? "https://bipe.chat/ajuda/" : "https://bipe.chat/en/help/")
         case .helpTerms: URL(string: language == "pt" ? "https://bipe.chat/termos/" : "https://bipe.chat/en/terms/")
         case .helpPrivacy: URL(string: language == "pt" ? "https://bipe.chat/privacidade/" : "https://bipe.chat/en/privacy/")
         default: nil
@@ -375,7 +375,7 @@ public enum BipeSettingsUrl: String, CaseIterable, Sendable {
     /// The page in the app language ("pt" or "en").
     public func url(language: String) -> URL? {
         switch self {
-        case .docs: URL(string: language == "pt" ? "https://bipe.chat/docs/" : "https://bipe.chat/en/docs/")
+        case .docs: URL(string: language == "pt" ? "https://bipe.chat/ajuda/" : "https://bipe.chat/en/help/")
         case .terms: URL(string: language == "pt" ? "https://bipe.chat/termos/" : "https://bipe.chat/en/terms/")
         case .privacy: URL(string: language == "pt" ? "https://bipe.chat/privacidade/" : "https://bipe.chat/en/privacy/")
         case .whoCanRead: URL(string: language == "pt" ? "https://bipe.chat/quem-pode-ler/" : "https://bipe.chat/en/who-can-read/")
