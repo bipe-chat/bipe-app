@@ -45,6 +45,9 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
     steps:
       - name: Readiness gate (bipe-chat/bipe#601)
         env:
@@ -54,6 +57,17 @@ jobs:
             echo "::error::The switch readiness gate (bipe-chat/bipe#601) has not passed. MZ sets the repository variable BIPE_SWITCH_READY=true when it does."
             exit 1
           fi
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # A red commit on main has produced no tester build, so it must not reach the stores (bipe-chat/bipe#1628).
+      - name: The commit is green on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release-green.mjs "$GITHUB_SHA"
 
   build-number:
     needs: gate
