@@ -742,9 +742,10 @@ test('asc external replaces the fixed line of an internal build with the changel
   const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
   const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest } }];
   const { call, calls, bodies } = externalAsc({ groups, buildLocs, appReview: CONTACT });
-  await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  const written = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
   assert.deepEqual(bodies['PATCH /v1/betaBuildLocalizations/BL'].data.attributes, { whatsNew: '• Something new' });
   assert.ok(!calls.includes('POST /v1/betaBuildLocalizations'));
+  assert.match(written.out, /What to Test for build 300: changelog notes, 15 characters/);
 });
 
 test('asc external writes no What to Test when the notes are already there (bipe-chat/bipe#1630)', async () => {
@@ -797,6 +798,11 @@ test('asc distribute gives an internal build the fixed line and leaves an existi
   const fresh = make([]);
   await quiet(() => distribute(fresh.call, '300', { timeoutMs: 1000, pollMs: 1 }));
   assert.deepEqual(fresh.bodies['POST /v1/betaBuildLocalizations'].data.attributes, { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest });
+  // App Store Connect makes an empty pt-BR localization for every build: the fixed line fills it.
+  const emptyText = make([{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: null } }]);
+  const filled = await quiet(() => distribute(emptyText.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.deepEqual(emptyText.bodies['PATCH /v1/betaBuildLocalizations/BL'].data.attributes, { whatsNew: BETA_TEXT.whatToTest });
+  assert.match(filled.out, /empty text set to the fixed line/);
   const existing = make([{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: 'already there' } }]);
   await quiet(() => distribute(existing.call, '300', { timeoutMs: 1000, pollMs: 1 }));
   assert.ok(!existing.calls.some((c) => !c.startsWith('GET ')));
