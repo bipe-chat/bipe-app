@@ -9,7 +9,7 @@ import UIKit
 
 /// The player of the voice-message rows of one chat. One row plays at a time (action togglePlay).
 @MainActor
-final class VoicePlayer: NSObject, ObservableObject {
+final class VoicePlayer: ObservableObject {
     /// playback of spec voice-message.
     enum Playback: Equatable {
         case idle
@@ -30,14 +30,12 @@ final class VoicePlayer: NSObject, ObservableObject {
     /// State speed of spec voice-message (VoicePlaybackSpeed, shared with the Mac).
     typealias Speed = VoicePlaybackSpeed
 
-    private var player: AVAudioPlayer?
-    private var ticker: AnyCancellable?
+    private var player: VoiceTimePitchPlayer?
     private var observers: [NSObjectProtocol] = []
     /// Positions of rows that were paused, so a row resumes where it stopped.
     private var positions: [String: (time: TimeInterval, fraction: Double)] = [:]
 
-    override init() {
-        super.init()
+    init() {
         let center = NotificationCenter.default
         // A call or other audio stops playback (spec voice-message notes).
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in
@@ -80,12 +78,11 @@ final class VoicePlayer: NSObject, ObservableObject {
             do {
                 let url = try await playableFile(voice, loader: loader)
                 guard rowId == id else { return }
-                let player = try AVAudioPlayer(contentsOf: url)
-                player.delegate = self
-                player.enableRate = true
-                player.prepareToPlay()
+                let player = try VoiceTimePitchPlayer(url: url)
+                player.onEnd = { [weak self] in self?.finished() }
+                player.onProgress = { [weak self] fraction in self?.progress = fraction }
                 if let position = positions[id] {
-                    player.currentTime = position.time
+                    player.seek(toTime: position.time)
                 }
                 self.player = player
                 start(player)
@@ -98,7 +95,7 @@ final class VoicePlayer: NSObject, ObservableObject {
         }
     }
 
-    /// Action cycleSpeed. A playing row changes speed at once; AVAudioPlayer keeps the pitch.
+    /// Action cycleSpeed. A playing row changes speed at once; the pitch stays (VoiceTimePitchPlayer).
     func cycleSpeed() {
         speed = speed.next
         UserDefaults.standard.set(speed.rawValue, forKey: Speed.key)
@@ -113,7 +110,7 @@ final class VoicePlayer: NSObject, ObservableObject {
             objectWillChange.send()
             return
         }
-        player.currentTime = player.duration * fraction
+        player.seek(toFraction: fraction)
         progress = fraction
     }
 
@@ -122,19 +119,19 @@ final class VoicePlayer: NSObject, ObservableObject {
         player.pause()
         if let rowId { positions[rowId] = (player.currentTime, progress) }
         playback = .paused
-        stopTicker()
+        leaveSession()
     }
 
     func stop() {
         player?.stop()
         player = nil
-        stopTicker()
+        leaveSession()
         rowId = nil
         playback = .idle
         progress = 0
     }
 
-    private func start(_ player: AVAudioPlayer) {
+    private func start(_ player: VoiceTimePitchPlayer) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio)
         try? session.setActive(true)
@@ -142,14 +139,15 @@ final class VoicePlayer: NSObject, ObservableObject {
         player.rate = speed.rate
         player.play()
         playback = .playing
-        ticker = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect().sink { [weak self] _ in
-            guard let self, let player = self.player, player.duration > 0 else { return }
-            self.progress = player.currentTime / player.duration
-        }
     }
 
-    private func stopTicker() {
-        ticker = nil
+    /// The item played to its end: the row starts over next time.
+    private func finished() {
+        if let rowId { positions[rowId] = nil }
+        stop()
+    }
+
+    private func leaveSession() {
         UIDevice.current.isProximityMonitoringEnabled = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -194,14 +192,5 @@ final class VoicePlayer: NSObject, ObservableObject {
             }.value
         }
         return decoded
-    }
-}
-
-extension VoicePlayer: AVAudioPlayerDelegate {
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            if let rowId = self.rowId { self.positions[rowId] = nil }
-            self.stop()
-        }
     }
 }

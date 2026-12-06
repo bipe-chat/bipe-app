@@ -36,7 +36,7 @@ struct MacVoice: Equatable {
 /// setting for every row (bipe#824). The decrypted file and its decoded copy live in a private folder that goes when
 /// playback stops.
 @MainActor
-final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class MacVoicePlayer: ObservableObject {
     static let shared = MacVoicePlayer()
 
     enum Playback: Equatable { case idle, loading, playing, paused, failed }
@@ -46,9 +46,8 @@ final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var progress = 0.0
     @Published private(set) var failedRows: Set<String> = []
     @Published private(set) var speed = VoicePlaybackSpeed(rawValue: UserDefaults.standard.string(forKey: VoicePlaybackSpeed.key) ?? "") ?? .normal
-    private var player: AVAudioPlayer?
+    private var player: VoiceTimePitchPlayer?
     private var file: MacDownloadedFile?
-    private var ticker: AnyCancellable?
     private var attempt = UUID()
 
     func playback(of id: String) -> Playback {
@@ -80,10 +79,9 @@ final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     url = decoded
                 }
                 guard self.attempt == attempt else { return }
-                let player = try AVAudioPlayer(contentsOf: url)
-                player.delegate = self
-                player.enableRate = true
-                player.prepareToPlay()
+                let player = try VoiceTimePitchPlayer(url: url)
+                player.onEnd = { [weak self] in self?.stop() }
+                player.onProgress = { [weak self] fraction in self?.progress = fraction }
                 self.file = downloaded
                 self.player = player
                 start(player)
@@ -106,7 +104,7 @@ final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func seek(id: String, fraction: Double) {
         guard rowID == id, let player else { return }
         let fraction = max(0, min(1, fraction))
-        player.currentTime = player.duration * fraction
+        player.seek(toFraction: fraction)
         progress = fraction
     }
 
@@ -114,7 +112,6 @@ final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard let player, playback == .playing else { return }
         player.pause()
         playback = .paused
-        ticker = nil
     }
 
     func stop() {
@@ -122,24 +119,15 @@ final class MacVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         player?.stop()
         player = nil
         file = nil
-        ticker = nil
         rowID = nil
         playback = .idle
         progress = 0
     }
 
-    private func start(_ player: AVAudioPlayer) {
+    private func start(_ player: VoiceTimePitchPlayer) {
         player.rate = speed.rate
         player.play()
         playback = .playing
-        ticker = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect().sink { [weak self] _ in
-            guard let self, let player = self.player, player.duration > 0 else { return }
-            self.progress = player.currentTime / player.duration
-        }
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.stop() }
     }
 }
 
