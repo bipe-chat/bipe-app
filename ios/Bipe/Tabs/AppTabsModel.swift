@@ -253,14 +253,14 @@ final class AppTabsModel: ObservableObject {
 
     /// Spec account-switcher: the display name, else the @handle, else the remembered name; never the Matrix ID.
     /// Only Profile edit sets a display name, and Synapse starts one as the Matrix ID's localpart.
-    private static func title(of profile: Profile?, userId: String) -> String {
+    private static func title(of profile: Profile?, userId: String, isCurrent: Bool) -> String {
         if let name = profile?.displayName, !name.isEmpty, name != localpart(of: userId) {
             return name
         }
         if let handle = profile?.handle, !handle.isEmpty {
             return "@\(handle)"
         }
-        return AccountStartModel.name(of: userId)
+        return AccountStartModel.name(of: userId, isCurrent: isCurrent)
     }
 
     private static func localpart(of userId: String) -> String? {
@@ -321,7 +321,7 @@ final class AppTabsModel: ObservableObject {
         let summaries = sessionIds.map { userId in
             let profile = profiles[userId]
             return AccountSummary(userId: userId,
-                                  displayName: Self.title(of: profile, userId: userId),
+                                  displayName: Self.title(of: profile, userId: userId, isCurrent: userId == currentId),
                                   handle: profile?.handle,
                                   avatarUrl: profile?.avatarUrl,
                                   isCurrent: userId == currentId,

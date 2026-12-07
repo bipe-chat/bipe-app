@@ -235,7 +235,10 @@ class AppTabsModel(
             AccountSummary(
                 userId = userId,
                 // Spec account-switcher: the real display name, else the @handle; never the Matrix ID or its localpart.
-                displayName = chat.bipe.shared.BipeChatRowName.person(userId, null, profile?.name, profile?.handle, ""),
+                // With none of them: Você for the current account, "Sem nome" for any other (bipe-chat/bipe#1659).
+                displayName = chat.bipe.shared.BipeChatRowName.person(userId, null, profile?.name, profile?.handle,
+                    start.appContext.getString(
+                        if (userId == currentId) chat.bipe.shared.R.string.bipe_tab_you else chat.bipe.shared.R.string.bipe_person_no_name)),
                 handle = profile?.handle,
                 avatarUrl = profile?.avatar,
                 isCurrent = userId == currentId,
