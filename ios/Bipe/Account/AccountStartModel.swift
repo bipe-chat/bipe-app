@@ -408,10 +408,12 @@ final class AccountStartModel: ObservableObject {
         }
     }
 
-    /// The account's remembered name, else Você.
-    static func name(of userId: String) -> String {
+    /// The account's remembered name, else Você for the current account and "Sem nome" for any other, so two rows
+    /// never show the same "Você" (bipe-chat/bipe#1659).
+    static func name(of userId: String, isCurrent: Bool = true) -> String {
         let label = BipeAccountLabels.label(for: userId)
-        return label == userId ? BipeStrings.tabYou : label
+        if label != userId { return label }
+        return isCurrent ? BipeStrings.tabYou : BipeStrings.personNoName
     }
 
     /// Restores the account's saved session; when there is none, signs in with the device credential. That password
