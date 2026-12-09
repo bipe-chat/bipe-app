@@ -74,7 +74,7 @@ test('licences pass with no dependencies', () => {
   assert.deepEqual(checkLicences(tree({})).notes, ['no dependencies yet']);
 });
 
-test('licences pass the seeded SDKs and warn on the unverified one', () => {
+test('licences pass the seeded SDKs and warn on an unverified one', () => {
   const root = tree({
     'ios/Bipe.xcworkspace/xcshareddata/swiftpm/Package.resolved': JSON.stringify({
       pins: [{ identity: 'matrix-rust-components-swift', location: 'https://github.com/matrix-org/matrix-rust-components-swift' }],
@@ -85,7 +85,10 @@ test('licences pass the seeded SDKs and warn on the unverified one', () => {
   });
   const result = checkLicences(root, loadTable());
   assert.deepEqual(result.errors, []);
-  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings.length, 0);
+  const table = loadTable();
+  const unverified = { ...table, packages: { ...table.packages, 'org.matrix.rustcomponents:sdk-android': { licence: 'Apache-2.0', unverified: true, note: 'test' } } };
+  assert.equal(checkLicences(root, unverified).warnings.length, 1);
 });
 
 test('licences fail on a missing package and on a disallowed licence', () => {

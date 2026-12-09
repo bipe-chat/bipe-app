@@ -34,9 +34,8 @@
       "ecosystem": "gradle",
       "licence": "Apache-2.0",
       "source": "https://github.com/matrix-org/matrix-rust-components-kotlin",
-      "checked": "2026-10-22",
-      "unverified": true,
-      "note": "unverified: matrix-org/matrix-rust-components-kotlin has no LICENSE file; its README and its published POM (scripts/publish-module.gradle) name Apache-2.0; generated from matrix-org/matrix-rust-sdk (Apache-2.0). Checked 2026-10-22."
+      "checked": "2026-12-09",
+      "note": "The repository has no LICENSE file. Its README says \"## License Apache-2.0\" (read 9 December 2026) and the code is generated from matrix-org/matrix-rust-sdk (Apache-2.0). The published POM has no <licenses> block."
     },
     "androidx.annotation:annotation": {
       "ecosystem": "gradle",
