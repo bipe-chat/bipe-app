@@ -32,6 +32,12 @@
 //                                        the declaration and needs no key. Else it writes the iPhone
 //                                        declaration of the ID set's app as a draft; only --publish shows
 //                                        it on the App Store page (after the hand test, bipe-chat/bipe#505).
+//   node tools/asc.mjs appstore <n> [--submit]
+//                                        The App Store page of version <n>'s version from bipe-shared
+//                                        product/appstore.md and the bipe-web iPhone store images, build <n>
+//                                        attached, review details with the reviewer invite code; --submit sends
+//                                        it to App Review (tools/asc-appstore.mjs, ADR 0313). Environment:
+//                                        BIPE_SHARED, STORE_IMAGES, REVIEW_INVITE_CODE.
 //   node tools/asc.mjs privacy [<appstore.md>]
 //                                        Prints the ## App Privacy answers of bipe-shared
 //                                        product/appstore.md (default ../bipe-shared/product/appstore.md).
@@ -709,6 +715,24 @@ async function main([cmd, arg, ...rest]) {
     });
     return 0;
   }
+  if (cmd === 'appstore' && /^\d+$/.test(arg ?? '')) {
+    const { appstore, appstorePlan } = await import('./asc-appstore.mjs');
+    const shared = resolve(process.env.BIPE_SHARED ?? join(REPO_ROOT, '../bipe-shared'));
+    const { loadAppstore } = await import(pathToFileURL(join(shared, 'tools/lib/appstore.mjs')).href);
+    const app = await findApp(call, set);
+    if (!app) throw new Error(`no app record for ${set.appId}`);
+    const result = await appstore(call, arg, {
+      app,
+      plan: appstorePlan(loadAppstore(shared)),
+      images: resolve(process.env.STORE_IMAGES ?? join(REPO_ROOT, '../bipe-web/out/appstore')),
+      inviteCode: process.env.REVIEW_INVITE_CODE,
+      submit: rest.includes('--submit'),
+    });
+    const line = `App Store: version ${result.version}, build ${result.build}, ${result.state}`;
+    console.log(line);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## App Store\n\n${line}\n`);
+    return 0;
+  }
   if (cmd === 'certificates') {
     await certificates(call);
     return 0;
@@ -721,7 +745,7 @@ async function main([cmd, arg, ...rest]) {
     }
     return 0;
   }
-  console.error('usage: [BIPE_ID_SET=store|beta|bench] node tools/asc.mjs prepare | distribute <build-number> | external <build-number> | signing <serial> | certificates | store-ids [<build-number>] | accessibility [--dry-run] [--publish] [<appstore.md>] | privacy [<appstore.md>]');
+  console.error('usage: [BIPE_ID_SET=store|beta|bench] node tools/asc.mjs prepare | distribute <build-number> | external <build-number> | signing <serial> | certificates | store-ids [<build-number>] | appstore <build-number> [--submit] | accessibility [--dry-run] [--publish] [<appstore.md>] | privacy [<appstore.md>]');
   return 2;
 }
 

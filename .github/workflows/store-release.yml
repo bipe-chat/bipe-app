@@ -2,24 +2,27 @@
 # Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
 # Copyright 2026 Bipe contributors
 
-# Store release of the own client with the fork's IDs (bipe-chat/bipe#604, docs/client-switch-plan.md
-# step 4, ADR 0061). On demand only, and only after the readiness gate (bipe-chat/bipe#601): the
-# repository variable BIPE_SWITCH_READY must be "true", which MZ sets. The jobs run in the GitHub
-# environment "store" (give it required reviewers to approve each run).
-# - iOS: archive with the store IDs, signed with the distribution certificate (bipe-chat/bipe#585),
-#   App Store profiles from tools/asc.mjs (BIPE_ID_SET=store), upload to the "Bipe" record and add
-#   the build to its internal testing group. The build number must be above the fork's last one.
-# - Android: AAB of chat.bipe.app (play flavour), signed with the Play upload key, uploaded through
-#   the Play Developer API to the internal track (tools/play.mjs). The versionCode must be above every
-#   uploaded one, the fork's included.
+# Store release of the own client (bipe-chat/bipe#604, docs/client-switch-plan.md step 4, ADR 0313 in bipe-chat/bipe).
+# On demand only, and only after the phone launch gate (bipe-chat/bipe#601): the repository variable
+# BIPE_STORE_LAUNCH must be "true" (an agent sets it when the gate holds), and every run checks the gate again
+# (tools/launch-gate.mjs) and that the commit is green on main (tools/check-release-green.mjs).
+# - iOS: testflight.yml already uploaded the build of this commit to the record "Bipe Chat" (ADR 0294), so this
+#   job does not archive. It renders the iPhone store images, fills the App Store page from bipe-shared
+#   product/appstore.md, attaches the build, sets the review details with the reviewer invite code and submits
+#   the version to App Review (tools/asc.mjs appstore, input submit). The version releases on approval, phased.
+# - Android: AAB of chat.bipe.app (play flavour), signed with the Play upload key, uploaded through the Play
+#   Developer API to the internal track, then promoted to production (tools/play.mjs promote, input rollout).
+#   The versionCode must be above every uploaded one.
 # - Play listing (bipe-chat/bipe#457): title, short and full description from bipe-shared product/appstore.md and
 #   the phone panels and feature graphic from the bipe-web store image builder, in one edit (tools/play.mjs listing).
 #   The panels are built from the site's phone scenes, as on the App Store (MZ, 1 November 2026). Play takes the
 #   first 8 panels of the appstore.md screenshot table. It fails closed while bipe-web has no captures for a locale.
-# Owner-only setup (MZ): secrets DIST_CERT_P12, DIST_CERT_PASSWORD, ASC_KEY_P8, ANDROID_UPLOAD_KEYSTORE
-# (base64), ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD,
-# PLAY_SERVICE_ACCOUNT_JSON; variables ASC_KEY_ID, ASC_ISSUER_ID, STORE_FIREBASE_APP_ID,
-# STORE_FIREBASE_PROJECT_ID, STORE_FIREBASE_API_KEY, STORE_FIREBASE_SENDER_ID, BIPE_SWITCH_READY.
+#   The production promotion waits for it.
+# Secrets: DIST_CERT_P12 and DIST_CERT_PASSWORD (testflight.yml), ASC_KEY_P8, ANDROID_UPLOAD_KEYSTORE (base64),
+# ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON,
+# REVIEW_INVITE_CODE (the App Review and Play review invite code), BIPE_ISSUES_TOKEN (reads the issues of
+# bipe-chat/bipe for the gate). Variables: ASC_KEY_ID, ASC_ISSUER_ID, STORE_FIREBASE_APP_ID,
+# STORE_FIREBASE_PROJECT_ID, STORE_FIREBASE_API_KEY, STORE_FIREBASE_SENDER_ID, BIPE_STORE_LAUNCH.
 name: store-release
 
 on:
@@ -30,6 +33,14 @@ on:
         type: choice
         options: [both, ios, android]
         default: both
+      submit:
+        description: Submit the iOS version to App Review
+        type: boolean
+        default: true
+      rollout:
+        description: Play production fraction (1 is all users; below 1 is a staged rollout)
+        type: string
+        default: '1'
 
 permissions:
   contents: read
@@ -49,12 +60,12 @@ jobs:
       contents: read
       checks: read
     steps:
-      - name: Readiness gate (bipe-chat/bipe#601)
+      - name: Armed (BIPE_STORE_LAUNCH)
         env:
-          READY: ${{ vars.BIPE_SWITCH_READY }}
+          READY: ${{ vars.BIPE_STORE_LAUNCH }}
         run: |
           if [ "$READY" != "true" ]; then
-            echo "::error::The switch readiness gate (bipe-chat/bipe#601) has not passed. MZ sets the repository variable BIPE_SWITCH_READY=true when it does."
+            echo "::error::The repository variable BIPE_STORE_LAUNCH is not true. An agent sets it when the phone launch gate (bipe-chat/bipe#601) holds."
             exit 1
           fi
       - uses: actions/checkout@v4
@@ -62,6 +73,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      - name: Phone launch gate (bipe-chat/bipe#601)
+        env:
+          BIPE_ISSUES_TOKEN: ${{ secrets.BIPE_ISSUES_TOKEN }}
+          REVIEW_INVITE_CODE: ${{ secrets.REVIEW_INVITE_CODE }}
+        run: node tools/launch-gate.mjs
 
       # A red commit on main has produced no tester build, so it must not reach the stores (bipe-chat/bipe#1628).
       - name: The commit is green on main
@@ -87,21 +104,38 @@ jobs:
   ios:
     needs: build-number
     if: inputs.platforms != 'android'
-    runs-on: xcode-27
+    runs-on: ubuntu-latest
     environment: store
-    timeout-minutes: 120
+    timeout-minutes: 90
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       BUILD_NUMBER: ${{ needs.build-number.outputs.number }}
-      VERSION_NAME: ${{ needs.build-number.outputs.version }}
       ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
       BIPE_ID_SET: store
+      BIPE_SHARED: ${{ github.workspace }}/bipe-shared
+      STORE_IMAGES: ${{ github.workspace }}/bipe-web/out/appstore
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bipe-chat/bipe-shared
+          path: bipe-shared
+      - uses: actions/checkout@v4
+        with:
+          repository: bipe-chat/bipe-web
+          path: bipe-web
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: bipe-web/package.json
+          version: 10
+      - name: Render the iPhone store images
+        working-directory: bipe-web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm store:images --device iphone69 --shared ../bipe-shared
       - name: Write the API key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -110,102 +144,18 @@ jobs:
           key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$key"
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
-      - name: Check the store IDs and the build number
-        run: |
-          node tools/asc.mjs prepare
-          node tools/asc.mjs store-ids "$BUILD_NUMBER"
-      - name: Import the distribution certificate
+      # testflight.yml uploaded build $BUILD_NUMBER of this commit (the green check proved its ios job passed).
+      - name: Fill the App Store page, attach the build and submit
         env:
-          DIST_CERT_P12: ${{ secrets.DIST_CERT_P12 }}
-          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
-        run: |
-          if [ -z "$DIST_CERT_P12" ] || [ -z "$DIST_CERT_PASSWORD" ]; then
-            echo "::error::Secrets DIST_CERT_P12 and DIST_CERT_PASSWORD are not set (bipe-chat/bipe#585)."
-            exit 1
-          fi
-          umask 077
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password=$(openssl rand -hex 24)
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          echo "KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
-          printf '%s' "$DIST_CERT_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
-          security import "$RUNNER_TEMP/dist.p12" -k "$keychain" -f pkcs12 -P "$DIST_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-          rm -f "$RUNNER_TEMP/dist.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          serial=$(security find-certificate -c "Apple Distribution" -p "$keychain" | openssl x509 -noout -serial | cut -d= -f2)
-          if [ -z "$serial" ]; then
-            echo "::error::The .p12 in DIST_CERT_P12 holds no Apple Distribution certificate."
-            exit 1
-          fi
-          echo "DIST_CERT_SERIAL=$serial" >> "$GITHUB_ENV"
-      - name: Make the App Store profiles and export options
-        run: node tools/asc.mjs signing "$DIST_CERT_SERIAL"
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate the project
-        working-directory: ios
-        run: xcodegen generate
-      - name: Use the committed package pins
-        run: |
-          dir=ios/Bipe.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          mkdir -p "$dir"
-          cp ios/Package.resolved "$dir/Package.resolved"
-      - name: Archive with the store IDs
-        run: |
-          set -o pipefail
-          xcodebuild archive \
-            -project ios/Bipe.xcodeproj \
-            -scheme Bipe \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath ios/DerivedData \
-            -archivePath "$RUNNER_TEMP/Bipe.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
-            BIPE_APP_ID="$STORE_APP_ID" \
-            BIPE_APP_GROUP=group.chat.bipe \
-            BIPE_SHARE_ID_SUFFIX=shareextension \
-            BIPE_DISPLAY_NAME=Bipe \
-            BIPE_SIGN_STYLE=Manual \
-            BIPE_SIGN_IDENTITY="Apple Distribution" \
-            BIPE_CI_PROFILE_APP="$BIPE_CI_PROFILE_APP" \
-            BIPE_CI_PROFILE_NSE="$BIPE_CI_PROFILE_NSE" \
-            BIPE_CI_PROFILE_SHARE="$BIPE_CI_PROFILE_SHARE" \
-            BIPE_APS_ENVIRONMENT=production \
-            MARKETING_VERSION="$VERSION_NAME" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            BIPE_COMMIT="${{ needs.build-number.outputs.commit }}" | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
-          grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
-      - name: Upload to App Store Connect
-        run: |
-          set -o pipefail
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/Bipe.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/upload.plist" \
-            -exportPath "$RUNNER_TEMP/upload" \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/upload.log" | grep -E "error:|EXPORT (SUCCEEDED|FAILED)|Upload" || true
-          grep -q "EXPORT SUCCEEDED" "$RUNNER_TEMP/upload.log"
-      - name: Add the build to the internal testing group
-        run: node tools/asc.mjs distribute "$BUILD_NUMBER"
-      - name: Upload the logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: store-release-ios-logs
-          path: ${{ runner.temp }}/*.log
-      - name: Remove the API key, the keychain and the profiles
+          REVIEW_INVITE_CODE: ${{ secrets.REVIEW_INVITE_CODE }}
+          SUBMIT: ${{ inputs.submit && '--submit' || '' }}
+        run: node tools/asc.mjs appstore "$BUILD_NUMBER" $SUBMIT
+      - name: Remove the API key
         if: always()
-        run: |
-          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/dist.p12"
-          if [ -n "${KEYCHAIN_PATH:-}" ]; then security delete-keychain "$KEYCHAIN_PATH" || true; fi
-          rm -rf "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
 
   android:
-    needs: build-number
+    needs: [build-number, play-listing]
     if: inputs.platforms != 'ios'
     runs-on: ubuntu-latest
     environment: store
@@ -278,10 +228,19 @@ jobs:
             exit 1
           fi
           echo "AAB=$aab" >> "$GITHUB_ENV"
+      # Play takes the first bundle of a new app only by hand in the Play Console: the artifact is that bundle.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-aab
+          path: android/app/build/outputs/bundle/playRelease/*.aab
       - name: Upload to the internal track
         env:
           PLAY_RELEASE_NAME: ${{ needs.build-number.outputs.version }} (${{ needs.build-number.outputs.number }})
         run: node tools/play.mjs upload "$STORE_APP_ID" "$AAB" internal
+      - name: Promote to production
+        env:
+          ROLLOUT: ${{ inputs.rollout }}
+        run: node tools/play.mjs promote "$STORE_APP_ID" "$BUILD_NUMBER" production --fraction "$ROLLOUT"
       - name: Remove the keys
         if: always()
         run: rm -f "$RUNNER_TEMP/play.json" "$RUNNER_TEMP/upload.keystore"

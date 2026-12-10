@@ -8,7 +8,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, sendListing, upload, API, SCOPE, UPLOAD_API } from './play.mjs';
+import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, promote, rollout, sendListing, upload, API, SCOPE, UPLOAD_API } from './play.mjs';
 
 const PKG = 'chat.bipe.app';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -212,4 +212,48 @@ test('play listing never sends a plan with problems and discards a failed edit',
   await assert.rejects(sendListing(call, PKG, listingPlan(synthetic, images()), { read: () => Buffer.alloc(1) }), /failed: 500/);
   assert.equal(calls.at(-1).method, 'DELETE');
   assert.ok(!calls.some((c) => c.url.endsWith(':commit')));
+});
+
+// --- promote (ADR 0313) ---
+
+function fakeTracks(internal) {
+  const calls = [];
+  const call = async (method, url, opts = {}) => {
+    calls.push({ method, url, body: opts.body });
+    if (method === 'POST' && url.endsWith('/edits')) return { id: 'e1' };
+    if (method === 'GET' && url.endsWith('/tracks/internal')) return { track: 'internal', releases: internal };
+    return {};
+  };
+  return { call, calls };
+}
+
+test('rollout is everyone at 1 and a staged fraction below 1', () => {
+  assert.deepEqual(rollout(1), { status: 'completed' });
+  assert.deepEqual(rollout('0.05'), { status: 'inProgress', userFraction: 0.05 });
+  assert.throws(() => rollout(0), /not above 0/);
+  assert.throws(() => rollout(1.5), /at most 1/);
+});
+
+test('promote puts the internal release on production and commits', async () => {
+  const fake = fakeTracks([{ name: '1.0.1 (960)', versionCodes: ['960'], status: 'completed', releaseNotes: [{ language: 'pt-BR', text: 'x' }] }]);
+  const out = await promote(fake.call, 'chat.bipe.app', 960, 'production');
+  assert.deepEqual(out, { name: '1.0.1 (960)', versionCodes: ['960'], status: 'completed', releaseNotes: [{ language: 'pt-BR', text: 'x' }] });
+  const put = fake.calls.find((c) => c.method === 'PUT');
+  assert.match(put.url, /\/edits\/e1\/tracks\/production$/);
+  assert.ok(fake.calls.some((c) => c.method === 'POST' && c.url.endsWith('/edits/e1:commit')));
+});
+
+test('promote with a fraction is a staged rollout', async () => {
+  const fake = fakeTracks([{ name: 'r', versionCodes: ['960'], status: 'completed' }]);
+  const out = await promote(fake.call, 'chat.bipe.app', 960, 'production', { fraction: 0.2 });
+  assert.equal(out.status, 'inProgress');
+  assert.equal(out.userFraction, 0.2);
+});
+
+test('promote fails and discards the edit when internal lacks the versionCode, or the track is not allowed', async () => {
+  const fake = fakeTracks([{ name: 'r', versionCodes: ['959'], status: 'completed' }]);
+  await assert.rejects(promote(fake.call, 'chat.bipe.app', 960, 'production'), /not on the internal track/);
+  assert.ok(fake.calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/edits/e1')));
+  assert.ok(!fake.calls.some((c) => c.url.endsWith(':commit')));
+  await assert.rejects(promote(fake.call, 'chat.bipe.app', 960, 'beta'), /not allowed/);
 });
