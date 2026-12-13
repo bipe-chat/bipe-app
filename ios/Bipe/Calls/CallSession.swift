@@ -46,6 +46,16 @@ final class CallSession: ObservableObject, Identifiable {
         case failed
     }
 
+    /// The join and leave lifecycle of one call. `membership` is true once the member event is sent.
+    /// finish waits for the join task of `joining`, so End during join leaves nothing behind.
+    private enum Lifecycle {
+        case idle
+        case joining(Task<Void, Error>, membership: Bool)
+        case joined
+        case leaving(Task<Void, Error>?, membership: Bool)
+        case ended
+    }
+
     /// The most video tiles on the screen (ADR 0186). More members show as a list.
     static let maxTiles = 8
 
@@ -80,11 +90,8 @@ final class CallSession: ObservableObject, Identifiable {
     private var ownKey = Data()
     private var delayId: String?
     private var restartTask: Task<Void, Never>?
-    /// The running join. finish waits for it, so End during join leaves nothing behind.
-    private var joinTask: Task<Void, Error>?
-    private var joined = false
+    private var lifecycle = Lifecycle.idle
     private var stateSeen = false
-    private var leaving = false
     private let ringTarget: CallRingTarget?
     private var ringEventId: String?
     private var declineHandle: TaskHandle?
@@ -94,6 +101,29 @@ final class CallSession: ObservableObject, Identifiable {
     /// The CallKit call (bipe-chat/bipe#760). nil: CallKit refused, and LiveKit runs the audio session itself.
     var callKitId: UUID?
     private var reportedConnected = false
+
+    private var leaving: Bool {
+        switch lifecycle {
+        case .leaving, .ended: true
+        default: false
+        }
+    }
+
+    private var membershipSent: Bool {
+        switch lifecycle {
+        case .joining(_, let sent), .leaving(_, let sent): sent
+        case .joined: true
+        default: false
+        }
+    }
+
+    private func markMembership() {
+        switch lifecycle {
+        case .joining(let task, _): lifecycle = .joining(task, membership: true)
+        case .leaving(let task, _): lifecycle = .leaving(task, membership: true)
+        default: break
+        }
+    }
 
     var ownStateKey: String { BipeCall.stateKey(userId: userId, deviceId: deviceId) }
     var ownIdentity: String { BipeCall.livekitIdentity(userId: userId, deviceId: deviceId) }
@@ -131,7 +161,7 @@ final class CallSession: ObservableObject, Identifiable {
         }
         guard !leaving else { return }
         let running = Task { try await join(withCamera: withCamera) }
-        joinTask = running
+        lifecycle = .joining(running, membership: false)
         do {
             try await running.value
         } catch {
@@ -164,7 +194,7 @@ final class CallSession: ObservableObject, Identifiable {
         let created = Int64(Date().timeIntervalSince1970 * 1000)
         let membership = try await widget.sendEvent(type: BipeCall.memberEventType, stateKey: ownStateKey,
             content: BipeCall.membershipContent(deviceId: deviceId, roomId: roomId, focusUrl: focusUrl, createdTs: created, video: video))
-        joined = true
+        markMembership()
         try ensureJoining()
         if members.keys.allSatisfy({ $0 == ownStateKey }), let membershipId = membership["event_id"] as? String {
             await ring(after: membershipId)
@@ -193,6 +223,7 @@ final class CallSession: ObservableObject, Identifiable {
             cameraOn = true
         }
         connectedAt = Date()
+        if case .joining = lifecycle { lifecycle = .joined }
         refresh()
     }
 
@@ -320,10 +351,15 @@ final class CallSession: ObservableObject, Identifiable {
     }
 
     private func finish(failed: Bool, final: Phase? = nil, linger: Bool = true) async {
-        guard !leaving else { return }
-        leaving = true
-        _ = await joinTask?.result
-        joinTask = nil
+        let running: Task<Void, Error>?
+        switch lifecycle {
+        case .leaving, .ended: return
+        case .joining(let task, _): running = task
+        case .idle, .joined: running = nil
+        }
+        lifecycle = .leaving(running, membership: membershipSent)
+        _ = await running?.result
+        let membership = membershipSent
         restartTask?.cancel()
         noAnswerTask?.cancel()
         declineHandle?.cancel()
@@ -334,7 +370,7 @@ final class CallSession: ObservableObject, Identifiable {
         }
         media = nil
         if let widget {
-            if joined { try? await widget.sendEvent(type: BipeCall.memberEventType, stateKey: ownStateKey, content: [:]) }
+            if membership { try? await widget.sendEvent(type: BipeCall.memberEventType, stateKey: ownStateKey, content: [:]) }
             if let delayId { try? await widget.updateDelayed(delayId: delayId, action: "cancel") }
             await widget.close()
         }
@@ -342,6 +378,7 @@ final class CallSession: ObservableObject, Identifiable {
         if let callKitId {
             CallKitCenter.shared.reportEnded(callKitId, reason: final == .noAnswer ? .unanswered : failed ? .failed : .remoteEnded)
         }
+        lifecycle = .ended
         if !microphoneDenied { phase = final ?? (failed ? .failed : .ended) }
         if !failed {
             if linger { try? await Task.sleep(nanoseconds: 2_000_000_000) }
@@ -384,7 +421,7 @@ final class CallSession: ObservableObject, Identifiable {
             }
         }
         let after = Set(members.keys)
-        guard joined, !leaving else { refresh(); return }
+        guard membershipSent, !leaving else { refresh(); return }
         if !after.subtracting(before).subtracting([ownStateKey]).isEmpty {
             Task { await sendOwnKey() }
         }

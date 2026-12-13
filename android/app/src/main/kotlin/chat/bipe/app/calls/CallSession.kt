@@ -25,6 +25,7 @@ import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,20 @@ class CallSession(
     /** Who to ring when the room has no call yet; null when answering a ring. */
     private val ringTarget: CallRingTarget? = null,
 ) {
+    /**
+     * The join and leave lifecycle of one call. [Joining.membership] is true once the member event is sent.
+     * finish waits for the job of [Joining], so End during join leaves nothing behind.
+     */
+    private sealed interface Lifecycle {
+        object Idle : Lifecycle
+        /** The permission answer was no: the call never joins. */
+        object Denied : Lifecycle
+        data class Joining(val job: Job, val membership: Boolean = false) : Lifecycle
+        object Joined : Lifecycle
+        data class Leaving(val job: Job?, val membership: Boolean, val keepSystemCall: Boolean) : Lifecycle
+        object Ended : Lifecycle
+    }
+
     enum class Phase { CONNECTING, CALLING, CONNECTED, RECONNECTING, DECLINED, NO_ANSWER, ENDED, FAILED }
 
     private val appContext = context.applicationContext
@@ -111,11 +126,7 @@ class CallSession(
     private var ownKey = ByteArray(0)
     private var delayId: String? = null
     private var restartJob: Job? = null
-    /** The running join. finish waits for it, so End during join leaves nothing behind. */
-    private var joinJob: Job? = null
-    private var keepSystemCall = false
-    private var joined = false
-    private var leaving = false
+    private var lifecycle: Lifecycle = Lifecycle.Idle
     private var stateSeen = false
     private var reportedActive = false
     private var declineHandle: org.matrix.rustcomponents.sdk.TaskHandle? = null
@@ -129,23 +140,43 @@ class CallSession(
     // MARK: Join
 
     /** true once CallActivity gave the permission answers. */
-    var started = false
-        private set
+    val started: Boolean get() = lifecycle != Lifecycle.Idle
+
+    private val leaving: Boolean get() = lifecycle is Lifecycle.Leaving || lifecycle == Lifecycle.Ended
+
+    private val membershipSent: Boolean
+        get() = when (val state = lifecycle) {
+            is Lifecycle.Joining -> state.membership
+            is Lifecycle.Leaving -> state.membership
+            Lifecycle.Joined -> true
+            else -> false
+        }
+
+    private fun markMembership() {
+        when (val state = lifecycle) {
+            is Lifecycle.Joining -> lifecycle = state.copy(membership = true)
+            is Lifecycle.Leaving -> lifecycle = state.copy(membership = true)
+            else -> Unit
+        }
+    }
 
     /** After the permission answers of CallActivity. */
     fun start(microphoneGranted: Boolean, cameraGranted: Boolean) {
         if (started || leaving) return
-        started = true
         if (!microphoneGranted) {
+            lifecycle = Lifecycle.Denied
             _ui.update { it.copy(microphoneDenied = true, phase = Phase.FAILED) }
             return
         }
         val withCamera = video && cameraGranted
         if (video && !cameraGranted) _ui.update { it.copy(cameraDenied = true) }
         CallService.start(appContext, withCamera)
-        joinJob = scope.launch {
+        // Lazy: the lifecycle holds the job before the join body runs.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             runCatching { join(withCamera) }.onFailure { finish(failed = true) }
         }
+        lifecycle = Lifecycle.Joining(job)
+        job.start()
     }
 
     /** End during join: stop the join at its next step. finish then cleans up what exists. */
@@ -169,7 +200,7 @@ class CallSession(
         startRestarting()
         val membership = widget.sendEvent(BipeCall.MEMBER_EVENT_TYPE,
             BipeCall.membershipContent(deviceId, roomId, focusUrl, System.currentTimeMillis(), video), ownStateKey)
-        joined = true
+        markMembership()
         ensureJoining()
         val membershipId = membership.text("event_id")
         if (members.keys.all { it == ownStateKey } && membershipId != null) ring(membershipId)
@@ -195,6 +226,7 @@ class CallSession(
         }
         applySpeaker(_ui.value.speakerOn)
         _ui.update { it.copy(connectedAt = System.currentTimeMillis()) }
+        if (lifecycle is Lifecycle.Joining) lifecycle = Lifecycle.Joined
         refresh()
     }
 
@@ -313,15 +345,18 @@ class CallSession(
     /** Ends the call and returns once it has left. CallCenter uses it to replace this call with another. */
     suspend fun leave() {
         // The system call entry now belongs to the new call: do not end it.
-        keepSystemCall = true
-        finish(failed = false, linger = false)
+        finish(failed = false, linger = false, keepSystemCall = true)
     }
 
-    private suspend fun finish(failed: Boolean, final: Phase? = null, linger: Boolean = true) {
-        if (leaving) return
-        leaving = true
-        val running = joinJob
+    private suspend fun finish(failed: Boolean, final: Phase? = null, linger: Boolean = true, keepSystemCall: Boolean = false) {
+        val running = when (val state = lifecycle) {
+            is Lifecycle.Leaving, Lifecycle.Ended -> return
+            is Lifecycle.Joining -> state.job
+            else -> null
+        }
+        lifecycle = Lifecycle.Leaving(running, membershipSent, keepSystemCall)
         if (running != null && running != currentCoroutineContext()[Job]) running.join()
+        val membership = membershipSent
         restartJob?.cancel()
         noAnswerJob?.cancel()
         declineHandle?.cancel()
@@ -332,13 +367,14 @@ class CallSession(
         }
         media = null
         widget?.let { widget ->
-            if (joined) runCatching { widget.sendEvent(BipeCall.MEMBER_EVENT_TYPE, JsonObject(emptyMap()), ownStateKey) }
+            if (membership) runCatching { widget.sendEvent(BipeCall.MEMBER_EVENT_TYPE, JsonObject(emptyMap()), ownStateKey) }
             delayId?.let { runCatching { widget.updateDelayed(it, "cancel") } }
             widget.close()
         }
         widget = null
         CallService.stop(appContext)
         if (!keepSystemCall) TelecomCalls.end()
+        lifecycle = Lifecycle.Ended
         if (!_ui.value.microphoneDenied) _ui.update { it.copy(phase = final ?: if (failed) Phase.FAILED else Phase.ENDED) }
         if (!failed) {
             if (linger) delay(2_000)
@@ -383,7 +419,7 @@ class CallSession(
             if (member != null) members[stateKey] = member else members.remove(stateKey)
         }
         val after = members.keys.toSet()
-        if (joined && !leaving) {
+        if (membershipSent && !leaving) {
             if ((after - before - ownStateKey).isNotEmpty()) scope.launch { sendOwnKey() }
             if ((before - after - ownStateKey).isNotEmpty()) scope.launch { rotateOwnKey() }
         }
