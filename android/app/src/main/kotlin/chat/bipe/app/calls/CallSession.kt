@@ -23,11 +23,13 @@ import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -109,6 +111,9 @@ class CallSession(
     private var ownKey = ByteArray(0)
     private var delayId: String? = null
     private var restartJob: Job? = null
+    /** The running join. finish waits for it, so End during join leaves nothing behind. */
+    private var joinJob: Job? = null
+    private var keepSystemCall = false
     private var joined = false
     private var leaving = false
     private var stateSeen = false
@@ -129,7 +134,7 @@ class CallSession(
 
     /** After the permission answers of CallActivity. */
     fun start(microphoneGranted: Boolean, cameraGranted: Boolean) {
-        if (started) return
+        if (started || leaving) return
         started = true
         if (!microphoneGranted) {
             _ui.update { it.copy(microphoneDenied = true, phase = Phase.FAILED) }
@@ -138,9 +143,14 @@ class CallSession(
         val withCamera = video && cameraGranted
         if (video && !cameraGranted) _ui.update { it.copy(cameraDenied = true) }
         CallService.start(appContext, withCamera)
-        scope.launch {
+        joinJob = scope.launch {
             runCatching { join(withCamera) }.onFailure { finish(failed = true) }
         }
+    }
+
+    /** End during join: stop the join at its next step. finish then cleans up what exists. */
+    private fun ensureJoining() {
+        if (leaving) throw CancellationException("call ended during join")
     }
 
     private suspend fun join(withCamera: Boolean) {
@@ -149,29 +159,35 @@ class CallSession(
         widget.start(room)
         widget.ready()
         // The driver sends the room's call state right after the capabilities: wait for it, so the SFU choice sees the others.
-        repeat(30) { if (!stateSeen) delay(100) }
+        repeat(30) { if (!stateSeen && !leaving) delay(100) }
+        ensureJoining()
 
         // Delayed leave first, so a crash after the join still ends the membership (MSC4140).
         val delayed = widget.sendEvent(BipeCall.MEMBER_EVENT_TYPE, JsonObject(emptyMap()), ownStateKey, BipeCall.LEAVE_DELAY_MS)
         delayId = delayed.text("delay_id")
+        ensureJoining()
         startRestarting()
         val membership = widget.sendEvent(BipeCall.MEMBER_EVENT_TYPE,
             BipeCall.membershipContent(deviceId, roomId, focusUrl, System.currentTimeMillis(), video), ownStateKey)
         joined = true
+        ensureJoining()
         val membershipId = membership.text("event_id")
         if (members.keys.all { it == ownStateKey } && membershipId != null) ring(membershipId)
 
         ownKey = randomKey()
         keys.setRawKey(ownIdentity, BipeCall.OWN_KEY_INDEX, ownKey)
         sendOwnKey()
+        ensureJoining()
 
         val others = members.filterKeys { it != ownStateKey }.values.toList()
         val (url, jwt) = token(BipeCall.oldestFocus(others, focusUrl))
+        ensureJoining()
 
         val media = LiveKit.create(appContext, RoomOptions(adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keys)))
         this.media = media
         scope.launch { media.events.collect { mediaEvent(it) } }
         media.connect(url, jwt)
+        ensureJoining()
         media.localParticipant.setMicrophoneEnabled(true)
         if (withCamera) {
             media.localParticipant.setCameraEnabled(true)
@@ -294,9 +310,18 @@ class CallSession(
         scope.launch { finish(failed = false) }
     }
 
-    private suspend fun finish(failed: Boolean, final: Phase? = null) {
+    /** Ends the call and returns once it has left. CallCenter uses it to replace this call with another. */
+    suspend fun leave() {
+        // The system call entry now belongs to the new call: do not end it.
+        keepSystemCall = true
+        finish(failed = false, linger = false)
+    }
+
+    private suspend fun finish(failed: Boolean, final: Phase? = null, linger: Boolean = true) {
         if (leaving) return
         leaving = true
+        val running = joinJob
+        if (running != null && running != currentCoroutineContext()[Job]) running.join()
         restartJob?.cancel()
         noAnswerJob?.cancel()
         declineHandle?.cancel()
@@ -313,10 +338,10 @@ class CallSession(
         }
         widget = null
         CallService.stop(appContext)
-        TelecomCalls.end()
+        if (!keepSystemCall) TelecomCalls.end()
         if (!_ui.value.microphoneDenied) _ui.update { it.copy(phase = final ?: if (failed) Phase.FAILED else Phase.ENDED) }
         if (!failed) {
-            delay(2_000)
+            if (linger) delay(2_000)
             onFinished?.invoke()
             scope.cancel()
         }

@@ -80,6 +80,8 @@ final class CallSession: ObservableObject, Identifiable {
     private var ownKey = Data()
     private var delayId: String?
     private var restartTask: Task<Void, Never>?
+    /// The running join. finish waits for it, so End during join leaves nothing behind.
+    private var joinTask: Task<Void, Error>?
     private var joined = false
     private var stateSeen = false
     private var leaving = false
@@ -115,6 +117,7 @@ final class CallSession: ObservableObject, Identifiable {
     // MARK: Join
 
     func start() async {
+        guard !leaving else { return }
         if callKitId == nil { AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = true }
         guard await AVAudioApplication.requestRecordPermission() else {
             microphoneDenied = true
@@ -126,11 +129,19 @@ final class CallSession: ObservableObject, Identifiable {
             cameraDenied = true
             withCamera = false
         }
+        guard !leaving else { return }
+        let running = Task { try await join(withCamera: withCamera) }
+        joinTask = running
         do {
-            try await join(withCamera: withCamera)
+            try await running.value
         } catch {
             await finish(failed: true)
         }
+    }
+
+    /// End during join: stop the join at its next step. finish then cleans up what exists.
+    private func ensureJoining() throws {
+        if leaving { throw CancellationError() }
     }
 
     private func join(withCamera: Bool) async throws {
@@ -142,17 +153,19 @@ final class CallSession: ObservableObject, Identifiable {
         await widget.start(room: room)
         await widget.ready()
         // The driver sends the room's call state right after the capabilities: wait for it, so the SFU choice sees the others.
-        for _ in 0..<30 where !stateSeen { try? await Task.sleep(nanoseconds: 100_000_000) }
+        for _ in 0..<30 where !stateSeen && !leaving { try? await Task.sleep(nanoseconds: 100_000_000) }
 
         // Delayed leave first, so a crash after the join still ends the membership (MSC4140).
         let delayed = try await widget.sendEvent(type: BipeCall.memberEventType, stateKey: ownStateKey, content: [:],
                                                  delayMs: BipeCall.leaveDelayMs)
         delayId = delayed["delay_id"] as? String
+        try ensureJoining()
         startRestarting()
         let created = Int64(Date().timeIntervalSince1970 * 1000)
         let membership = try await widget.sendEvent(type: BipeCall.memberEventType, stateKey: ownStateKey,
             content: BipeCall.membershipContent(deviceId: deviceId, roomId: roomId, focusUrl: focusUrl, createdTs: created, video: video))
         joined = true
+        try ensureJoining()
         if members.keys.allSatisfy({ $0 == ownStateKey }), let membershipId = membership["event_id"] as? String {
             await ring(after: membershipId)
         }
@@ -160,16 +173,19 @@ final class CallSession: ObservableObject, Identifiable {
         ownKey = Self.randomKey()
         keys.setKey(keyData: ownKey, participantId: ownIdentity, index: BipeCall.ownKeyIndex)
         await sendOwnKey()
+        try ensureJoining()
 
         let others = members.filter { $0.key != ownStateKey }.map(\.value)
         let sfu = BipeCall.oldestFocus(members: others, own: focusUrl)
         let (url, jwt) = try await token(sfu: sfu)
+        try ensureJoining()
 
         AudioManager.shared.audioSession.isSpeakerOutputPreferred = speakerOn
         let media = LiveKit.Room(delegate: mediaDelegate, roomOptions: RoomOptions(adaptiveStream: true, dynacast: true,
                                                                                    e2eeOptions: E2EEOptions(keyProvider: keys)))
         self.media = media
         try await media.connect(url: url, token: jwt)
+        try ensureJoining()
         if callKitId != nil, speakerOn { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker) }
         try await media.localParticipant.setMicrophone(enabled: true)
         if withCamera {
@@ -298,9 +314,16 @@ final class CallSession: ObservableObject, Identifiable {
         Task { await finish(failed: false) }
     }
 
-    private func finish(failed: Bool, final: Phase? = nil) async {
+    /// Ends the call and returns once it has left. CallCenter uses it to replace this call with another.
+    func leave() async {
+        await finish(failed: false, linger: false)
+    }
+
+    private func finish(failed: Bool, final: Phase? = nil, linger: Bool = true) async {
         guard !leaving else { return }
         leaving = true
+        _ = await joinTask?.result
+        joinTask = nil
         restartTask?.cancel()
         noAnswerTask?.cancel()
         declineHandle?.cancel()
@@ -321,7 +344,7 @@ final class CallSession: ObservableObject, Identifiable {
         }
         if !microphoneDenied { phase = final ?? (failed ? .failed : .ended) }
         if !failed {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if linger { try? await Task.sleep(nanoseconds: 2_000_000_000) }
             onFinished?()
         }
     }

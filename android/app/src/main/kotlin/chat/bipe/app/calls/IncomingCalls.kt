@@ -145,7 +145,7 @@ object IncomingCalls {
         TelecomCalls.answered()
         val session = sessions[call.accountUserId] ?: return
         val room = runCatching { session.client.getRoom(call.roomId) }.getOrNull() ?: return
-        scope.launch { CallCenter.start(context.applicationContext, session, room, call.callerName, call.video) }
+        scope.launch { CallCenter.start(context.applicationContext, session, room, call.callerName, call.video, replacing = true) }
     }
 
     fun decline() {

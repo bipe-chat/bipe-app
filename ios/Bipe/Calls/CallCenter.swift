@@ -16,6 +16,8 @@ final class CallCenter: ObservableObject {
     private(set) var media: MediaLoader?
     /// The LiveKit focus of each server's well-known, nil when it names none.
     private var foci: [String: String?] = [:]
+    /// true while a start runs: a second tap does nothing.
+    private var starting = false
 
     /// The focus of the account's server (org.matrix.msc4143.rtc_foci). nil: no call buttons.
     func focusUrl(for session: AccountSession) async -> String? {
@@ -34,12 +36,24 @@ final class CallCenter: ObservableObject {
 
     /// Starts or joins the call of a room. A call in another room stays; its screen shows instead.
     /// - ring: who to ring when the room has no call yet (spec call start); nil when answering a ring.
+    /// - replacing: the user answered a ring in the app, so a call in another room ends and this call takes its place.
+    ///   A failed call never joined: a new start drops it.
     /// - callKitId: the CallKit call that CallKit answered (bipe-chat/bipe#760); nil starts one through CXStartCallAction.
     func start(session: AccountSession, room: Room, roomName: String, video: Bool, ring: CallRingTarget? = nil,
-               callKitId: UUID? = nil) async {
-        if active != nil {
-            isPresented = true
-            return
+               callKitId: UUID? = nil, replacing: Bool = false) async {
+        guard !starting else { return }
+        starting = true
+        defer { starting = false }
+        if let current = active {
+            if current.phase == .failed {
+                active = nil
+            } else if replacing, current.roomId != room.id() {
+                await current.leave()
+                if active === current { active = nil }
+            } else {
+                isPresented = true
+                return
+            }
         }
         guard let focus = await focusUrl(for: session),
               let call = try? CallSession(session: session, room: room, roomName: roomName, focusUrl: focus, video: video, ring: ring) else {
