@@ -18,6 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import org.matrix.rustcomponents.sdk.Room as MatrixRoom
 
 /** The one call of the app (spec call). The call screen is CallActivity. */
@@ -26,6 +27,9 @@ object CallCenter {
     val active: StateFlow<CallSession?> = _active.asStateFlow()
     var media: MediaLoader? = null
         private set
+
+    /** true while a start waits for the focus: a second tap does nothing. */
+    private val starting = AtomicBoolean(false)
 
     /** The LiveKit focus of each server's well-known, null when it names none. */
     private val foci = mutableMapOf<String, String?>()
@@ -58,9 +62,32 @@ object CallCenter {
     /**
      * Starts or joins the call of a room. A call in another room stays; its screen shows instead.
      * [ring]: who to ring when the room has no call yet (spec call start); null when answering a ring.
+     * [replacing]: the user answered a ring, so a call in another room ends and this call takes its place.
+     * A FAILED call never joined: a new start drops it.
      */
-    suspend fun start(context: Context, session: AccountSession, room: MatrixRoom, roomName: String, video: Boolean, ring: CallRingTarget? = null) {
-        if (_active.value == null) {
+    suspend fun start(
+        context: Context, session: AccountSession, room: MatrixRoom, roomName: String, video: Boolean,
+        ring: CallRingTarget? = null, replacing: Boolean = false,
+    ) {
+        if (!starting.compareAndSet(false, true)) return
+        try {
+            val current = _active.value
+            if (current != null) {
+                when {
+                    current.ui.value.phase == CallSession.Phase.FAILED -> {
+                        current.discard()
+                        _active.value = null
+                    }
+                    replacing && current.roomId != room.id() -> {
+                        current.leave()
+                        if (_active.value === current) _active.value = null
+                    }
+                    else -> {
+                        show(context)
+                        return
+                    }
+                }
+            }
             val focus = focusUrl(session) ?: return
             val call = runCatching { CallSession(context, session, room, roomName, focus, video, ring) }.getOrNull() ?: return
             call.onFinished = { if (_active.value === call) _active.value = null }
@@ -68,8 +95,10 @@ object CallCenter {
             if (ring != null) TelecomCalls.outgoing(context, roomName, video) { call.end() }
             media = MediaLoader(session.client)
             _active.value = call
+            show(context)
+        } finally {
+            starting.set(false)
         }
-        show(context)
     }
 
     fun show(context: Context) {

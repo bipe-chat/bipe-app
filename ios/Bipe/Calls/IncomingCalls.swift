@@ -99,7 +99,7 @@ final class IncomingCalls: ObservableObject {
         Task {
             // The ringing cover goes away first; then the call cover can show.
             try? await Task.sleep(nanoseconds: 600_000_000)
-            await CallCenter.shared.start(session: session, room: room, roomName: call.callerName, video: call.video)
+            await CallCenter.shared.start(session: session, room: room, roomName: call.callerName, video: call.video, replacing: true)
         }
     }
 
