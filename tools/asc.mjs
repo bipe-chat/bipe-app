@@ -143,7 +143,11 @@ export function client(env = process.env) {
     const text = await res.text();
     const json = text ? JSON.parse(text) : {};
     if (!res.ok) {
-      const detail = (json.errors ?? []).map((e) => `${e.status} ${e.code}: ${e.detail ?? e.title}`).join('; ');
+      // A 409 on reviewSubmissionItems names its reasons in meta.associatedErrors, keyed by resource path.
+      const reasons = (e) => Object.values(e.meta?.associatedErrors ?? {}).flat().map((a) => `${a.code}: ${a.detail ?? a.title}`);
+      const detail = (json.errors ?? [])
+        .map((e) => [`${e.status} ${e.code}: ${e.detail ?? e.title}`, ...reasons(e)].join(' | '))
+        .join('; ');
       const err = new Error(`${method} ${path.split('?')[0]} failed: ${res.status} ${detail}`);
       err.status = res.status;
       throw err;
