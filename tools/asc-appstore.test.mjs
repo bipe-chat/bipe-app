@@ -59,11 +59,13 @@ test('the review notes carry the invite code', () => {
 
 function images() {
   const root = mkdtempSync(join(tmpdir(), 'asc-images-'));
-  const dir = join(root, 'iphone69', 'pt-BR');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, '02-b.png'), 'two');
-  writeFileSync(join(dir, '01-a.png'), 'one');
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ascDeviceType: 'IPHONE_69', exports: [{ order: 2, file: '02-b.png' }, { order: 1, file: '01-a.png' }] }));
+  for (const [set, type] of [['iphone69', 'IPHONE_69'], ['ipad13', 'IPAD_PRO_3GEN_129']]) {
+    const dir = join(root, set, 'pt-BR');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '02-b.png'), 'two');
+    writeFileSync(join(dir, '01-a.png'), 'one');
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ascDeviceType: type, exports: [{ order: 2, file: '02-b.png' }, { order: 1, file: '01-a.png' }] }));
+  }
   return root;
 }
 
@@ -72,6 +74,7 @@ test('screenshot files come in panel order with the API display type', () => {
   assert.equal(shots.type, 'APP_IPHONE_67');
   assert.deepEqual(shots.files.map((f) => f.split('/').pop()), ['01-a.png', '02-b.png']);
   assert.equal(screenshotFiles(images(), 'en-US'), null);
+  assert.equal(screenshotFiles(images(), 'pt-BR', 'ipad13').type, 'APP_IPAD_PRO_3GEN_129');
 });
 
 // A fake App Store Connect for a new app: no price, no availability, an empty version 1.0.
@@ -137,7 +140,7 @@ test('a new app gets its page, the build and the review details, and no submissi
   assert.equal(fake.calls.find((c) => c.method === 'PATCH' && c.path === '/v1/appStoreVersions/v1').body.data.attributes.versionString, '1.0.1');
   assert.ok(has('PATCH', '/v1/appStoreVersions/v1/relationships/build'));
   assert.ok(has('POST', '/v1/appStoreVersionPhasedReleases'));
-  assert.equal(puts.length, 2);
+  assert.equal(puts.length, 4);
   const review = fake.calls.find((c) => c.path === '/v1/appStoreReviewDetails');
   assert.match(review.body.data.attributes.notes, /SECRET-CODE/);
   assert.equal(review.body.data.attributes.demoAccountRequired, false);
@@ -159,6 +162,6 @@ test('--submit sends the version to App Review', async () => {
 test('no invite code or no screenshots stops the run before any write', async () => {
   const fake = fakeAsc();
   await assert.rejects(run(fake, { inviteCode: '' }).result, /REVIEW_INVITE_CODE/);
-  await assert.rejects(run(fake, { images: mkdtempSync(join(tmpdir(), 'none-')) }).result, /no iphone69 store images/);
+  await assert.rejects(run(fake, { images: mkdtempSync(join(tmpdir(), 'none-')) }).result, /no store images for iphone69 pt-BR, ipad13 pt-BR/);
   assert.equal(fake.calls.filter((c) => c.method !== 'GET').length, 0);
 });

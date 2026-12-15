@@ -133,11 +133,12 @@ jobs:
         with:
           package_json_file: bipe-web/package.json
           version: 10
-      - name: Render the iPhone store images
+      - name: Render the iPhone and iPad store images
         working-directory: bipe-web
         run: |
           pnpm install --frozen-lockfile
           pnpm store:images --device iphone69 --shared ../bipe-shared
+          pnpm store:images --device ipad13 --shared ../bipe-shared
       - name: Write the API key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

@@ -28,8 +28,11 @@ export const BASE_TERRITORY = 'BRA';
 // The app shows map tiles and link previews it does not own (maps.bipe.net.br serves OpenStreetMap data).
 export const CONTENT_RIGHTS = 'USES_THIRD_PARTY_CONTENT';
 // bipe-web devices.mjs: the 6.9" set keeps the API name of the 6.7" slot.
-export const SCREENSHOT_TYPES = { IPHONE_69: 'APP_IPHONE_67' };
+export const SCREENSHOT_TYPES = { IPHONE_69: 'APP_IPHONE_67', IPAD_PRO_3GEN_129: 'APP_IPAD_PRO_3GEN_129' };
 export const IMAGE_SET = 'iphone69';
+// App Store Connect refuses a submission without a 13" iPad screenshot, although the build is iPhone-only
+// (STATE_ERROR.SCREENSHOT_REQUIRED.IPAD_13_PROFILE, 2026-12-15). bipe-web renders the set from the iPhone panels.
+export const IMAGE_SETS = [IMAGE_SET, 'ipad13'];
 const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
 
 // ## Age rating of appstore.md: question -> ageRatingDeclarations attributes. A content level ("None") goes to
@@ -112,9 +115,9 @@ export function appstorePlan(listing) {
   };
 }
 
-/** The iPhone screenshots of one locale from the bipe-web store images, in panel order. */
-export function screenshotFiles(images, locale) {
-  const dir = join(images, IMAGE_SET, locale);
+/** The screenshots of one set and locale from the bipe-web store images, in panel order. */
+export function screenshotFiles(images, locale, set = IMAGE_SET) {
+  const dir = join(images, set, locale);
   const file = join(dir, 'manifest.json');
   if (!existsSync(file)) return null;
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
@@ -324,14 +327,14 @@ export async function appstore(call, buildNumber, {
   timeoutMs = 60 * 60 * 1000, pollMs = 30 * 1000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
 } = {}) {
   if (!inviteCode) throw new Error('REVIEW_INVITE_CODE is not set');
-  const shots = Object.fromEntries(plan.locales.map(({ locale }) => [locale, screenshotFiles(images, locale)]));
-  const noShots = Object.entries(shots).filter(([, s]) => !s?.files.length).map(([l]) => l);
-  if (noShots.length) throw new Error(`no ${IMAGE_SET} store images for ${noShots.join(', ')} in ${images}; run pnpm store:images --device ${IMAGE_SET} in bipe-web`);
+  const shots = IMAGE_SETS.flatMap((set) => plan.locales.map(({ locale }) => ({ set, locale, ...screenshotFiles(images, locale, set) })));
+  const noShots = shots.filter((s) => !s.files?.length).map((s) => `${s.set} ${s.locale}`);
+  if (noShots.length) throw new Error(`no store images for ${noShots.join(', ')} in ${images}; run pnpm store:images --device <set> in bipe-web`);
   await appInfoStep(call, app, plan, log);
   await priceStep(call, app, log);
   const { build, versionString } = await findBuild(call, app, buildNumber, { timeoutMs, pollMs, sleep });
   const { version, localizations } = await versionStep(call, app, plan, versionString, log);
-  for (const { locale } of plan.locales) await screenshotStep(call, localizations[locale], shots[locale], { read, put, log, locale });
+  for (const shot of shots) await screenshotStep(call, localizations[shot.locale], shot, { read, put, log, locale: shot.locale });
   const attached = (await call('GET', `/v1/appStoreVersions/${version.id}/build`)).data;
   if (attached?.id !== build.id) {
     await call('PATCH', `/v1/appStoreVersions/${version.id}/relationships/build`, { data: { type: 'builds', id: build.id } });
