@@ -4,9 +4,13 @@
   Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
   Copyright 2026 Bipe contributors
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- LiveKit declares the media projection foreground service for screen share. Bipe has no screen share, and Play
+         asks for a declaration and a video for each foreground service permission in the bundle. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
     <!-- Voice messages (spec voice-recording). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Media viewer save on Android 8 and 9 (spec media-viewer). Android 10 and later need no permission. -->
