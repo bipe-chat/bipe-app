@@ -23,7 +23,7 @@ Browser technique (T3 Code preview, 2026-12-15): same-origin pages take `preview
 | Countries | Brazil only (Production, Countries / regions) | ADR 0313 |
 | Users | Invite `bipe-play-release@bipe-release.iam.gserviceaccount.com` with release to production, release to testing tracks, manage testing tracks and manage store presence | bipe-chat/bipe#1685 |
 
-The first bundle of a new app goes up by hand (Test and release, Production or Internal testing, Create new release). Opt in to Play App Signing. The `store-release.yml` run keeps the signed bundle as the artifact `store-aab`.
+The API takes the first bundle of a draft app on the internal track. A Play app that was never published takes only a draft release on production, and the first send for review is by hand (Test and release, Production, Create new release, add the bundle from the library, Save, then Publishing overview, Send for review). Opt in to Play App Signing. The `store-release.yml` run keeps the signed bundle as the artifact `store-aab`.
 
 ## App Store Connect
 
