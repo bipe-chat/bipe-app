@@ -170,6 +170,22 @@ export function rollout(fraction = 1) {
 export async function promote(call, pkg, versionCode, track, { fraction = 1 } = {}) {
   if (!PROMOTE_TRACKS.includes(track)) throw new Error(`track ${track} is not allowed here (only ${PROMOTE_TRACKS.join(', ')})`);
   const status = rollout(fraction);
+  try {
+    return await promoteWith(call, pkg, versionCode, track, status);
+  } catch (err) {
+    if (!DRAFT_APP.test(String(err.message))) throw err;
+    // A Play app that was never published takes only a draft release (2026-12-15, run 49661101474). The draft is sent
+    // for review in the Play Console, Publishing overview: the API has no call for that first send.
+    const next = await promoteWith(call, pkg, versionCode, track, { status: 'draft' });
+    console.log(`${pkg}: the app is still a draft in Play, so versionCode ${versionCode} is saved as a draft release on ${track}. Send it for review in the Play Console (Publishing overview).`);
+    return next;
+  }
+}
+
+/** The error of a commit with a non-draft release on a Play app that was never published. */
+export const DRAFT_APP = /Only releases with status draft may be created on draft app/;
+
+async function promoteWith(call, pkg, versionCode, track, status) {
   const edit = await call('POST', `${app(pkg)}/edits`, { body: {} });
   try {
     const from = await call('GET', `${app(pkg)}/edits/${edit.id}/tracks/${PROMOTE_FROM}`);
@@ -179,7 +195,7 @@ export async function promote(call, pkg, versionCode, track, { fraction = 1 } = 
     if (release.releaseNotes) next.releaseNotes = release.releaseNotes;
     await call('PUT', `${app(pkg)}/edits/${edit.id}/tracks/${track}`, { body: { track, releases: [next] } });
     await call('POST', `${app(pkg)}/edits/${edit.id}:commit`);
-    console.log(`${pkg}: versionCode ${versionCode} on ${track}, ${status.status === 'completed' ? 'all users' : `${status.userFraction * 100} % of users`}`);
+    if (status.status !== 'draft') console.log(`${pkg}: versionCode ${versionCode} on ${track}, ${status.status === 'completed' ? 'all users' : `${status.userFraction * 100} % of users`}`);
     return next;
   } catch (err) {
     await call('DELETE', `${app(pkg)}/edits/${edit.id}`).catch(() => {});

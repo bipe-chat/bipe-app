@@ -267,3 +267,18 @@ test('promote fails and discards the edit when internal lacks the versionCode, o
   assert.ok(!fake.calls.some((c) => c.url.endsWith(':commit')));
   await assert.rejects(promote(fake.call, 'chat.bipe.app', 960, 'beta'), /not allowed/);
 });
+
+test('promote on a Play app that was never published saves a draft release', async () => {
+  const fake = fakeTracks([{ name: 'r', versionCodes: ['960'], status: 'completed' }]);
+  let commits = 0;
+  const call = async (method, url, opts = {}) => {
+    if (method === 'POST' && url.endsWith(':commit') && ++commits === 1) throw new Error('commit failed: 400 Only releases with status draft may be created on draft app.');
+    return fake.call(method, url, opts);
+  };
+  const out = await promote(call, 'chat.bipe.app', 960, 'production');
+  assert.equal(out.status, 'draft');
+  assert.equal(commits, 2);
+  const puts = fake.calls.filter((c) => c.method === 'PUT');
+  assert.equal(puts.length, 2);
+  assert.equal(puts[1].body.releases[0].status, 'draft');
+});
