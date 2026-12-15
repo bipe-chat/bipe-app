@@ -22,6 +22,9 @@ enum class BipeScreen(val id: String) {
     /** New account (flow home). Spec: bipe-shared/product/screens/account-new.json */
     ACCOUNT_NEW("account-new"),
 
+    /** Bipe PIN check (flow settings). Spec: bipe-shared/product/screens/account-pin-check.json */
+    ACCOUNT_PIN_CHECK("account-pin-check"),
+
     /** Account start (flow launch). Spec: bipe-shared/product/screens/account-start.json */
     ACCOUNT_START("account-start"),
 
@@ -51,6 +54,12 @@ enum class BipeScreen(val id: String) {
 
     /** Set up the agenda (flow business). Spec: bipe-shared/product/screens/agenda-setup.json */
     AGENDA_SETUP("agenda-setup"),
+
+    /** Amigo secreto card (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-card.json */
+    AMIGO_SECRETO_CARD("amigo-secreto-card"),
+
+    /** Set up an amigo secreto (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-setup.json */
+    AMIGO_SECRETO_SETUP("amigo-secreto-setup"),
 
     /** App colours (flow settings). Spec: bipe-shared/product/screens/app-colors.json */
     APP_COLORS("app-colors"),
@@ -181,6 +190,12 @@ enum class BipeScreen(val id: String) {
     /** Account deletion asked on another device (flow settings). Spec: bipe-shared/product/screens/deletion-alert.json */
     DELETION_ALERT("deletion-alert"),
 
+    /** Recover an unfinished desktop link (flow launch). Spec: bipe-shared/product/screens/desktop-pending-link.json */
+    DESKTOP_PENDING_LINK("desktop-pending-link"),
+
+    /** Device detail (flow devices). Spec: bipe-shared/product/screens/device-detail.json */
+    DEVICE_DETAIL("device-detail"),
+
     /** Approve this phone (flow encryption). Spec: bipe-shared/product/screens/device-verification.json */
     DEVICE_VERIFICATION("device-verification"),
 
@@ -192,6 +207,12 @@ enum class BipeScreen(val id: String) {
 
     /** Messages on this phone (flow encryption). Spec: bipe-shared/product/screens/encryption-status.json */
     ENCRYPTION_STATUS("encryption-status"),
+
+    /** Game card (flow chat). Spec: bipe-shared/product/screens/game-card.json */
+    GAME_CARD("game-card"),
+
+    /** Games menu (flow chat). Spec: bipe-shared/product/screens/games-menu.json */
+    GAMES_MENU("games-menu"),
 
     /** Verificar com gov.br (trust step 5) (flow voce). Spec: bipe-shared/product/screens/govbr-verify.json */
     GOVBR_VERIFY("govbr-verify"),
@@ -246,6 +267,9 @@ enum class BipeScreen(val id: String) {
 
     /** Invite people to Bipe (flow invites). Spec: bipe-shared/product/screens/invites.json */
     INVITES("invites"),
+
+    /** Language and region (flow settings). Spec: bipe-shared/product/screens/language-region.json */
+    LANGUAGE_REGION("language-region"),
 
     /** Link a computer: approve natively (flow devices). Spec: bipe-shared/product/screens/link-computer-approve.json */
     LINK_COMPUTER_APPROVE("link-computer-approve"),

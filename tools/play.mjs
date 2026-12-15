@@ -11,6 +11,11 @@
 //                                                        (the fork's included). Changes nothing.
 //   node tools/play.mjs upload <package> <aab> <track>   Uploads the AAB to a new edit, puts it on
 //                                                        <track> (internal only) and commits the edit.
+//   node tools/play.mjs promote <package> <version-code> production [--fraction <f>]
+//                                                        Puts the release of <version-code> from the internal
+//                                                        track on production (ADR 0313), all users or a staged
+//                                                        fraction 0 < f < 1, and commits the edit. Play reviews
+//                                                        the change before it goes live.
 //   node tools/play.mjs listing <package> --dry-run      Prints the store listing (bipe-chat/bipe#457) for
 //                                                        pt-BR and en-US: title, short and full description
 //                                                        from bipe-shared product/appstore.md, the phone
@@ -19,8 +24,10 @@
 //   node tools/play.mjs listing <package>                In one edit: edits.listings.update per locale,
 //                                                        images deleteall and upload for phoneScreenshots
 //                                                        and featureGraphic, then commit. store-release.yml
-//                                                        runs it behind BIPE_SWITCH_READY.
-// Environment: PLAY_SERVICE_ACCOUNT_PATH (path of the service account JSON key). listing also reads
+//                                                        runs it behind BIPE_STORE_LAUNCH.
+// Environment: PLAY_ACCESS_TOKEN (a short-lived OAuth token for the androidpublisher scope, from Workload
+// Identity Federation in CI, bipe-chat/bipe#1685), else PLAY_SERVICE_ACCOUNT_PATH (path of a service account
+// JSON key). The token wins when both are set. listing also reads
 // BIPE_SHARED (bipe-shared clone, default ../bipe-shared) and STORE_IMAGES (the bipe-web output root
 // out/appstore, default ../bipe-web/out/appstore).
 // The script never prints the key or the token.
@@ -37,6 +44,9 @@ export const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 // The switch goes to the internal track first (docs/client-switch-plan.md step 5). Other tracks are
 // rollout decisions (bipe-chat/bipe#605) and stay in the Play Console.
 export const TRACKS = ['internal'];
+// A promotion takes a release that is already on the internal track (ADR 0313).
+export const PROMOTE_FROM = 'internal';
+export const PROMOTE_TRACKS = ['production'];
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 
@@ -65,6 +75,13 @@ export async function accessToken(account, fetchImpl = fetch) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.access_token) throw new Error(`token request failed: ${res.status} ${json.error ?? ''}`.trim());
   return json.access_token;
+}
+
+/** The OAuth token for the Play API: PLAY_ACCESS_TOKEN when set, else a token minted from the JSON key. */
+export async function resolveToken(env = process.env, fetchImpl = fetch) {
+  if (env.PLAY_ACCESS_TOKEN) return env.PLAY_ACCESS_TOKEN;
+  if (!env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('Neither PLAY_ACCESS_TOKEN nor PLAY_SERVICE_ACCOUNT_PATH is set');
+  return accessToken(readServiceAccount(env.PLAY_SERVICE_ACCOUNT_PATH), fetchImpl);
 }
 
 export function client(token, fetchImpl = fetch) {
@@ -110,7 +127,7 @@ export async function check(call, pkg, versionCode) {
   const highest = await highestVersionCode(call, pkg);
   console.log(`${pkg}: highest uploaded versionCode ${highest}, this build ${versionCode}`);
   if (versionCode <= highest) {
-    throw new Error(`versionCode ${versionCode} is not higher than ${highest}: raise the build in bipe-shared product/version.json (node tools/bump-build.mjs)`);
+    throw new Error(`versionCode ${versionCode} is not higher than ${highest}: raise "build" in version.json (tools/version.mjs)`);
   }
   return highest;
 }
@@ -127,6 +144,37 @@ export async function upload(call, pkg, aab, track, { releaseName } = {}) {
     await call('POST', `${app(pkg)}/edits/${edit.id}:commit`);
     console.log(`${pkg}: versionCode ${bundle.versionCode} on the ${track} track`);
     return bundle.versionCode;
+  } catch (err) {
+    await call('DELETE', `${app(pkg)}/edits/${edit.id}`).catch(() => {});
+    throw err;
+  }
+}
+
+/** The status and fraction of a promoted release: everyone, or a staged rollout. */
+export function rollout(fraction = 1) {
+  const f = Number(fraction);
+  if (!(f > 0 && f <= 1)) throw new Error(`fraction ${fraction} is not above 0 and at most 1`);
+  return f === 1 ? { status: 'completed' } : { status: 'inProgress', userFraction: f };
+}
+
+/**
+ * Promotes the internal release of `versionCode` to `track` in one edit. The release keeps its name and notes.
+ * Fails, and discards the edit, when the internal track does not hold that versionCode.
+ */
+export async function promote(call, pkg, versionCode, track, { fraction = 1 } = {}) {
+  if (!PROMOTE_TRACKS.includes(track)) throw new Error(`track ${track} is not allowed here (only ${PROMOTE_TRACKS.join(', ')})`);
+  const status = rollout(fraction);
+  const edit = await call('POST', `${app(pkg)}/edits`, { body: {} });
+  try {
+    const from = await call('GET', `${app(pkg)}/edits/${edit.id}/tracks/${PROMOTE_FROM}`);
+    const release = (from.releases ?? []).find((r) => (r.versionCodes ?? []).map(String).includes(String(versionCode)));
+    if (!release) throw new Error(`versionCode ${versionCode} is not on the ${PROMOTE_FROM} track`);
+    const next = { name: release.name ?? String(versionCode), versionCodes: [String(versionCode)], ...status };
+    if (release.releaseNotes) next.releaseNotes = release.releaseNotes;
+    await call('PUT', `${app(pkg)}/edits/${edit.id}/tracks/${track}`, { body: { track, releases: [next] } });
+    await call('POST', `${app(pkg)}/edits/${edit.id}:commit`);
+    console.log(`${pkg}: versionCode ${versionCode} on ${track}, ${status.status === 'completed' ? 'all users' : `${status.userFraction * 100} % of users`}`);
+    return next;
   } catch (err) {
     await call('DELETE', `${app(pkg)}/edits/${edit.id}`).catch(() => {});
     throw err;
@@ -237,10 +285,10 @@ export async function sendListing(call, pkg, plan, { read = readFileSync } = {})
 }
 
 const PACKAGE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
-const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | upload <package> <aab> <track> | listing <package> [--dry-run]';
+const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | upload <package> <aab> <track> | promote <package> <version-code> production [--fraction <f>] | listing <package> [--dry-run]';
 
-async function main([cmd, pkg, a, b]) {
-  if (!['check', 'upload', 'listing'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
+async function main([cmd, pkg, a, b, ...rest]) {
+  if (!['check', 'upload', 'promote', 'listing'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
     console.error(USAGE);
     return 2;
   }
@@ -257,14 +305,17 @@ async function main([cmd, pkg, a, b]) {
       console.log(plan.problems.length ? `dry run: ${plan.problems.length} problem(s) stop a real run` : 'dry run: nothing sent');
       return plan.problems.length ? 1 : 0;
     }
-    if (!process.env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('PLAY_SERVICE_ACCOUNT_PATH is not set');
-    await sendListing(client(await accessToken(readServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_PATH))), pkg, plan);
+    await sendListing(client(await resolveToken()), pkg, plan);
     return 0;
   }
-  if (!process.env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('PLAY_SERVICE_ACCOUNT_PATH is not set');
-  const call = client(await accessToken(readServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_PATH)));
+  const call = client(await resolveToken());
   if (cmd === 'check' && /^\d+$/.test(a ?? '')) {
     await check(call, pkg, Number(a));
+    return 0;
+  }
+  if (cmd === 'promote' && /^\d+$/.test(a ?? '') && b) {
+    const i = rest.indexOf('--fraction');
+    await promote(call, pkg, Number(a), b, { fraction: i >= 0 ? rest[i + 1] : 1 });
     return 0;
   }
   if (cmd === 'upload' && a && b) {

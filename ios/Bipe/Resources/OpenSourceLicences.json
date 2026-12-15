@@ -122,6 +122,18 @@
       "licence": "Apache-2.0"
     },
     {
+      "name": "regex",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "regex-automata",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "regex-syntax",
+      "licence": "Apache-2.0"
+    },
+    {
       "name": "rustix",
       "licence": "Apache-2.0"
     },
@@ -160,7 +172,15 @@
       "licence": "Apache-2.0"
     },
     {
+      "name": "tinyvec",
+      "licence": "Apache-2.0"
+    },
+    {
       "name": "typenum",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "unicode-normalization",
       "licence": "Apache-2.0"
     },
     {

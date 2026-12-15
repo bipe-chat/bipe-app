@@ -17,7 +17,7 @@ import { checkStrings, findLiterals, isUserText } from './strings.mjs';
 import { provenanceLine, issueLine } from './provenance.mjs';
 import { evaluate, flatNames, matchedTokens, parseCsv, tokenCounts } from './similarity.mjs';
 import { checkSdkVersion, projectPin, resolvedPin, catalogPin } from './sdk-version.mjs';
-import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, idSet, STORE, BETA, BENCH, external, BETA_TEXT } from './asc.mjs';
+import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, distribute, external, trimNotes, changelogNotes, externalNotes, WHATS_NEW_LIMIT, idSet, STORE, BETA, BENCH, BETA_TEXT } from './asc.mjs';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 function tree(files) {
@@ -74,7 +74,7 @@ test('licences pass with no dependencies', () => {
   assert.deepEqual(checkLicences(tree({})).notes, ['no dependencies yet']);
 });
 
-test('licences pass the seeded SDKs and warn on the unverified one', () => {
+test('licences pass the seeded SDKs and warn on an unverified one', () => {
   const root = tree({
     'ios/Bipe.xcworkspace/xcshareddata/swiftpm/Package.resolved': JSON.stringify({
       pins: [{ identity: 'matrix-rust-components-swift', location: 'https://github.com/matrix-org/matrix-rust-components-swift' }],
@@ -85,7 +85,10 @@ test('licences pass the seeded SDKs and warn on the unverified one', () => {
   });
   const result = checkLicences(root, loadTable());
   assert.deepEqual(result.errors, []);
-  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings.length, 0);
+  const table = loadTable();
+  const unverified = { ...table, packages: { ...table.packages, 'org.matrix.rustcomponents:sdk-android': { licence: 'Apache-2.0', unverified: true, note: 'test' } } };
+  assert.equal(checkLicences(root, unverified).warnings.length, 1);
 });
 
 test('licences fail on a missing package and on a disallowed licence', () => {
@@ -355,9 +358,9 @@ test('asc token is an ES256 JWT that the public key verifies', () => {
 });
 
 test('asc exact ignores prefix matches', () => {
-  const rows = [{ attributes: { identifier: 'chat.bipe.app.next.nse' } }, { attributes: { identifier: 'chat.bipe.app.next' } }];
-  assert.equal(exact(rows, 'identifier', 'chat.bipe.app.next'), rows[1]);
-  assert.equal(exact(rows, 'identifier', 'chat.bipe.app'), null);
+  const rows = [{ attributes: { identifier: 'chat.bipe.app.nse' } }, { attributes: { identifier: 'chat.bipe.app' } }];
+  assert.equal(exact(rows, 'identifier', 'chat.bipe.app'), rows[1]);
+  assert.equal(exact(rows, 'identifier', 'chat.bipe'), null);
 });
 
 test('asc sameSerial ignores case and leading zeros', () => {
@@ -371,15 +374,15 @@ test('asc export options sign manually with the CI profiles', () => {
   const adhoc = exportOptions('adhoc');
   assert.match(adhoc, /<key>method<\/key><string>release-testing<\/string>/);
   assert.match(adhoc, /<key>signingStyle<\/key><string>manual<\/string>/);
-  assert.match(adhoc, /<key>chat\.bipe\.app\.next\.share<\/key><string>Bipe Next CI Ad Hoc chat\.bipe\.app\.next\.share<\/string>/);
+  assert.match(adhoc, /<key>chat\.bipe\.app\.shareextension<\/key><string>Bipe CI Ad Hoc chat\.bipe\.app\.shareextension<\/string>/);
   assert.doesNotMatch(adhoc, /destination<\/key><string>upload/);
   const upload = exportOptions('appstore');
   assert.match(upload, /<key>destination<\/key><string>upload<\/string>/);
-  assert.match(upload, new RegExp(profileName('appstore', 'chat.bipe.app.next.nse').replace(/\./g, '\\.')));
+  assert.match(upload, new RegExp(profileName('appstore', 'chat.bipe.app.nse').replace(/\./g, '\\.')));
 });
 
 // A fake App Store Connect API: records the calls, answers from fixed rows.
-function fakeAsc({ certs, devices = [{ id: 'D1' }], oldProfiles = [] }) {
+function fakeAsc({ certs, devices = [{ id: 'D1', attributes: { name: 'iPhone', deviceClass: 'IPHONE' } }], oldProfiles = [] }) {
   const calls = [];
   let n = 0;
   const call = async (method, path, body) => {
@@ -414,9 +417,9 @@ test('asc signing makes six profiles for the given certificate and never makes a
     { id: 'C-dist', attributes: { serialNumber: '105A9943', certificateType: 'DISTRIBUTION', name: 'Apple Distribution' } },
   ];
   const oldProfiles = [
-    { id: 'old-1', attributes: { name: 'Bipe Next CI Ad Hoc chat.bipe.app.next' } },
+    { id: 'old-1', attributes: { name: 'Bipe CI Ad Hoc chat.bipe.app' } },
     // A prefix match of the app's name: only the NSE pass deletes it.
-    { id: 'old-nse', attributes: { name: 'Bipe Next CI Ad Hoc chat.bipe.app.next.nse' } },
+    { id: 'old-nse', attributes: { name: 'Bipe CI Ad Hoc chat.bipe.app.nse' } },
   ];
   const { call, calls } = fakeAsc({ certs, oldProfiles });
   const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
@@ -433,17 +436,17 @@ test('asc signing makes six profiles for the given certificate and never makes a
   assert.ok(made.filter((d) => d.attributes.profileType === 'IOS_APP_STORE').every((d) => !d.relationships.devices));
   const order = calls.map((c) => `${c.method} ${c.method === 'POST' ? c.body.data.attributes.name : c.path}`);
   assert.deepEqual(order.filter((c) => c.startsWith('DELETE')), ['DELETE /v1/profiles/old-1', 'DELETE /v1/profiles/old-nse']);
-  assert.ok(order.indexOf('DELETE /v1/profiles/old-nse') > order.indexOf('POST Bipe Next CI Ad Hoc chat.bipe.app.next'));
-  assert.ok(order.indexOf('DELETE /v1/profiles/old-nse') < order.indexOf('POST Bipe Next CI Ad Hoc chat.bipe.app.next.nse'));
+  assert.ok(order.indexOf('DELETE /v1/profiles/old-nse') > order.indexOf('POST Bipe CI Ad Hoc chat.bipe.app'));
+  assert.ok(order.indexOf('DELETE /v1/profiles/old-nse') < order.indexOf('POST Bipe CI Ad Hoc chat.bipe.app.nse'));
 
   assert.equal(readdirSync(join(home, 'Library/Developer/Xcode/UserData/Provisioning Profiles')).length, 6);
   assert.equal(readdirSync(join(home, 'Library/MobileDevice/Provisioning Profiles')).length, 6);
   assert.match(readFileSync(join(outDir, 'adhoc.plist'), 'utf8'), /release-testing/);
   assert.match(readFileSync(join(outDir, 'upload.plist'), 'utf8'), /app-store-connect/);
   assert.equal(readFileSync(envFile, 'utf8'), [
-    'BIPE_CI_PROFILE_APP=Bipe Next CI App Store chat.bipe.app.next',
-    'BIPE_CI_PROFILE_NSE=Bipe Next CI App Store chat.bipe.app.next.nse',
-    'BIPE_CI_PROFILE_SHARE=Bipe Next CI App Store chat.bipe.app.next.share',
+    'BIPE_CI_PROFILE_APP=Bipe CI App Store chat.bipe.app',
+    'BIPE_CI_PROFILE_NSE=Bipe CI App Store chat.bipe.app.nse',
+    'BIPE_CI_PROFILE_SHARE=Bipe CI App Store chat.bipe.app.shareextension',
     '',
   ].join('\n'));
 });
@@ -453,6 +456,51 @@ test('asc signing fails without the certificate or without devices', async () =>
   const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
   await assert.rejects(signing(fakeAsc({ certs: [cert] }).call, '2', { home, outDir: home, env: {} }), /no distribution certificate/);
   await assert.rejects(signing(fakeAsc({ certs: [cert], devices: [] }).call, '1', { home, outDir: home, env: {} }), /no enabled iOS devices/);
+});
+
+test('asc signing leaves out devices whose class an iOS ad hoc profile refuses (bipe-chat/bipe#1653)', async () => {
+  const cert = { id: 'C', attributes: { serialNumber: '105A9943', certificateType: 'DISTRIBUTION' } };
+  const devices = [
+    { id: 'D1', attributes: { name: 'iPhone', deviceClass: 'IPHONE' } },
+    { id: 'D2', attributes: { name: 'Vision', deviceClass: 'APPLE_VISION_PRO' } },
+    { id: 'D3', attributes: { name: 'iPad', deviceClass: 'IPAD' } },
+    { id: 'D4', attributes: { name: 'Old iPod', deviceClass: 'IPOD' } },
+    { id: 'D5', attributes: { name: 'No class' } },
+  ];
+  const { call, calls } = fakeAsc({ certs: [cert], devices });
+  const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'bipe-asc-out-'));
+  const lines = [];
+  const log = console.log;
+  console.log = (line) => lines.push(String(line));
+  try {
+    await signing(call, '105A9943', { home, outDir, env: {} });
+  } finally {
+    console.log = log;
+  }
+  const adhoc = calls.filter((c) => c.method === 'POST' && c.body.data.attributes.profileType === 'IOS_APP_ADHOC');
+  assert.equal(adhoc.length, 3);
+  for (const c of adhoc) assert.deepEqual(c.body.data.relationships.devices.data.map((d) => d.id), ['D1', 'D3', 'D4']);
+  assert.deepEqual(lines.filter((l) => l.includes('left out')), [
+    'ad hoc profiles: left out Vision (class APPLE_VISION_PRO)',
+    'ad hoc profiles: left out No class (class unknown)',
+  ]);
+  assert.ok(lines.includes('devices: 3'));
+});
+
+test('asc signing fails when no device has a class an iOS ad hoc profile accepts (bipe-chat/bipe#1653)', async () => {
+  const cert = { id: 'C', attributes: { serialNumber: '105A9943', certificateType: 'DISTRIBUTION' } };
+  const devices = [{ id: 'D2', attributes: { name: 'Vision', deviceClass: 'APPLE_VISION_PRO' } }];
+  const { call, calls } = fakeAsc({ certs: [cert], devices });
+  const home = mkdtempSync(join(tmpdir(), 'bipe-asc-home-'));
+  const log = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(signing(call, '105A9943', { home, outDir: home, env: {} }), /no enabled iOS device of a class an ad hoc profile accepts \(1 left out\)/);
+  } finally {
+    console.log = log;
+  }
+  assert.ok(!calls.some((c) => c.method === 'POST'));
 });
 
 test('asc certificates lists development certificates only', async () => {
@@ -476,14 +524,14 @@ test('asc store-ids reads the fork store app only and changes nothing', async ()
     '/v1/bundleIds?filter[identifier]=chat.bipe.app&limit=200': [
       { id: 'B1', attributes: { identifier: 'chat.bipe.app', name: 'Bipe' } },
       { id: 'B2', attributes: { identifier: 'chat.bipe.app.nse', name: 'Bipe NSE' } },
-      { id: 'B3', attributes: { identifier: 'chat.bipe.app.next', name: 'Bipe Next' } },
-      { id: 'B4', attributes: { identifier: 'chat.bipe.app.next.nse', name: 'Bipe Next NSE' } },
+      { id: 'B3', attributes: { identifier: 'chat.bipe.app.dev', name: 'Bipe Chat' } },
+      { id: 'B4', attributes: { identifier: 'chat.bipe.app.dev.nse', name: 'Bipe Chat NSE' } },
       { id: 'B5', attributes: { identifier: 'chat.bipe.appother', name: 'Other' } },
     ],
     '/v1/bundleIds/B1/bundleIdCapabilities': [{ attributes: { capabilityType: 'PUSH_NOTIFICATIONS' } }, { attributes: { capabilityType: 'APP_GROUPS' } }],
     '/v1/bundleIds/B2/bundleIdCapabilities': [{ attributes: { capabilityType: 'APP_GROUPS' } }],
     '/v1/apps?filter[bundleId]=chat.bipe.app': [
-      { id: 'A0', attributes: { bundleId: 'chat.bipe.app.next', name: 'Bipe Next', sku: 'bipe-next' } },
+      { id: 'A0', attributes: { bundleId: 'chat.bipe.app.dev', name: 'Bipe Chat', sku: 'bipe-chat' } },
       { id: 'A1', attributes: { bundleId: 'chat.bipe.app', name: 'Bipe', sku: 'bipe' } },
     ],
     '/v1/builds?filter[app]=A1&sort=-uploadedDate&limit=200': [{ attributes: { version: '207' } }, { attributes: { version: '1024' } }, { attributes: { version: 'x' } }],
@@ -607,21 +655,20 @@ test('version: build number is the base plus the commit count, above the highest
 });
 
 // External testing (bipe-chat/bipe#658).
-function externalAsc({ nextLocs = [], nextReview = {}, storeLocs = [], storeReview = {}, groups = [], state = 'READY_FOR_BETA_SUBMISSION' }) {
+function externalAsc({ appLocs = [], appReview = {}, storeLocs = [], storeReview = {}, groups = [], state = 'READY_FOR_BETA_SUBMISSION', buildLocs = [] }) {
   const calls = [];
   const bodies = {};
   const rows = {
-    '/v1/apps?filter[bundleId]=chat.bipe.app.next': [{ id: 'N', attributes: { bundleId: 'chat.bipe.app.next' } }],
-    '/v1/apps?filter[bundleId]=chat.bipe.app': [{ id: 'N', attributes: { bundleId: 'chat.bipe.app.next' } }, { id: 'D', attributes: { bundleId: 'chat.bipe.app.dev' } }],
+    '/v1/apps?filter[bundleId]=chat.bipe.app': [{ id: 'N', attributes: { bundleId: 'chat.bipe.app' } }, { id: 'D', attributes: { bundleId: 'chat.bipe.app.dev' } }],
     '/v1/apps?filter[bundleId]=chat.bipe.app.dev': [{ id: 'S', attributes: { bundleId: 'chat.bipe.app.dev' } }],
     '/v1/apps/N/betaGroups?limit=200': groups,
-    '/v1/apps/N/betaAppLocalizations?limit=50': nextLocs,
-    '/v1/apps/N/betaAppReviewDetail': { id: 'R', attributes: nextReview },
+    '/v1/apps/N/betaAppLocalizations?limit=50': appLocs,
+    '/v1/apps/N/betaAppReviewDetail': { id: 'R', attributes: appReview },
     '/v1/apps/S/betaAppLocalizations?limit=50': storeLocs,
     '/v1/apps/S/betaAppReviewDetail': { id: 'RS', attributes: storeReview },
     '/v1/builds?filter[app]=N&filter[version]=300&limit=10': [{ id: 'B' }],
     '/v1/builds/B/buildBetaDetail': { attributes: { externalBuildState: state } },
-    '/v1/builds/B/betaBuildLocalizations?limit=50': [],
+    '/v1/builds/B/betaBuildLocalizations?limit=50': buildLocs,
   };
   const call = async (method, path, body) => {
     calls.push(`${method} ${path}`);
@@ -632,7 +679,7 @@ function externalAsc({ nextLocs = [], nextReview = {}, storeLocs = [], storeRevi
     }
     const attributes = body?.data?.attributes ?? {};
     if (path === '/v1/betaGroups') return { data: { id: 'G', attributes } };
-    if (path === '/v1/betaAppReviewDetails/R') return { data: { id: 'R', attributes: { ...nextReview, ...attributes } } };
+    if (path === '/v1/betaAppReviewDetails/R') return { data: { id: 'R', attributes: { ...appReview, ...attributes } } };
     if (path === '/v1/betaAppLocalizations') return { data: { id: 'L', attributes } };
     return { data: { id: 'X', attributes } };
   };
@@ -656,7 +703,7 @@ const quiet = async (fn) => {
 const CONTACT = { contactFirstName: 'Ana', contactLastName: 'Silva', contactPhone: '+5511999990000', contactEmail: 'ana@example.org', demoAccountRequired: true, demoAccountName: 'reviewer', demoAccountPassword: 'secret-demo' };
 
 test('asc external without the variable only reads', async () => {
-  const { call, calls } = externalAsc({ nextReview: CONTACT });
+  const { call, calls } = externalAsc({ appReview: CONTACT });
   const { result, out } = await quiet(() => external(call, '300', { summary: null }));
   assert.ok(calls.every((c) => c.startsWith('GET ')));
   assert.equal(result.group, null);
@@ -667,11 +714,13 @@ test('asc external without the variable only reads', async () => {
 test('asc external copies the fork beta record (chat.bipe.app.dev) review details, makes the group and submits the build', async () => {
   const storeLocs = [{ id: 'SL', attributes: { locale: 'pt-BR', feedbackEmail: 'beta@example.org', description: 'fork text' } }];
   const { call, calls, bodies } = externalAsc({ storeLocs, storeReview: CONTACT });
-  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null }));
+  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
   const loc = bodies['POST /v1/betaAppLocalizations'].data.attributes;
   assert.equal(loc.feedbackEmail, 'beta@example.org');
   assert.equal(loc.description, 'fork text');
   assert.equal(loc.privacyPolicyUrl, BETA_TEXT.privacyPolicyUrl);
+  // The API attribute is whatsNew, not whatToTest (bipe-chat/bipe#1630).
+  assert.deepEqual(bodies['POST /v1/betaBuildLocalizations'].data.attributes, { locale: 'pt-BR', whatsNew: '• Something new' });
   assert.equal(bodies['PATCH /v1/betaAppReviewDetails/R'].data.attributes.demoAccountPassword, 'secret-demo');
   assert.equal(bodies['POST /v1/betaGroups'].data.attributes.publicLinkEnabled, false);
   assert.ok(calls.includes('POST /v1/betaGroups/G/relationships/builds'));
@@ -685,11 +734,99 @@ test('asc external copies the fork beta record (chat.bipe.app.dev) review detail
 test('asc external does not submit when review details are missing, and turns the public link on only', async () => {
   const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
   const { call, calls, bodies } = externalAsc({ groups });
-  const { result } = await quiet(() => external(call, '300', { enable: true, publicLink: true, summary: null }));
+  const { result } = await quiet(() => external(call, '300', { enable: true, publicLink: true, summary: null, notes: '• Something new' }));
   assert.equal(bodies['PATCH /v1/betaGroups/G'].data.attributes.publicLinkEnabled, true);
   assert.ok(!calls.includes('POST /v1/betaAppReviewSubmissions'));
   assert.ok(result.missing.includes('review contactEmail'));
   assert.ok(result.missing.includes('beta app feedbackEmail (pt-BR)'));
+});
+
+test('asc external replaces the fixed line of an internal build with the changelog notes (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest } }];
+  const { call, calls, bodies } = externalAsc({ groups, buildLocs, appReview: CONTACT });
+  const written = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.deepEqual(bodies['PATCH /v1/betaBuildLocalizations/BL'].data.attributes, { whatsNew: '• Something new' });
+  assert.ok(!calls.includes('POST /v1/betaBuildLocalizations'));
+  assert.match(written.out, /What to Test for build 300: changelog notes, 15 characters/);
+});
+
+test('asc external writes no What to Test when the notes are already there (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: '• Something new' } }];
+  const { call, calls } = externalAsc({ groups, buildLocs, appReview: CONTACT });
+  await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.ok(!calls.some((c) => c.includes('betaBuildLocalizations') && !c.startsWith('GET ')));
+});
+
+test('asc external still submits when the notes are rejected (bipe-chat/bipe#1630)', async () => {
+  const groups = [{ id: 'G', attributes: { name: 'Testers', isInternalGroup: false, publicLinkEnabled: false } }];
+  const buildLocs = [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest } }];
+  const storeLocs = [{ id: 'SL', attributes: { locale: 'pt-BR', feedbackEmail: 'beta@example.org', description: 'd' } }];
+  const { call: base, calls } = externalAsc({ groups, buildLocs, storeLocs, storeReview: CONTACT });
+  const call = async (method, path, body) => {
+    if (method === 'PATCH' && path === '/v1/betaBuildLocalizations/BL') {
+      calls.push(`${method} ${path}`);
+      throw new Error('PATCH /v1/betaBuildLocalizations/BL failed: 409');
+    }
+    return base(method, path, body);
+  };
+  const { result, out } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
+  assert.ok(calls.includes('POST /v1/betaAppReviewSubmissions'));
+  assert.equal(result.state, 'WAITING_FOR_BETA_REVIEW');
+  assert.match(out, /What to Test for build 300 not set/);
+});
+
+test('asc distribute gives an internal build the fixed line and leaves an existing text alone (bipe-chat/bipe#1630)', async () => {
+  const make = (buildLocs) => {
+    const calls = [];
+    const bodies = {};
+    const rows = {
+      '/v1/apps?filter[bundleId]=chat.bipe.app': [{ id: 'N', attributes: { bundleId: 'chat.bipe.app' } }],
+      '/v1/builds?filter[app]=N&filter[version]=300&limit=10': [{ id: 'B', attributes: { processingState: 'VALID' } }],
+      '/v1/apps/N/betaGroups?limit=200': [{ id: 'I', attributes: { name: 'Bipe team', isInternalGroup: true, hasAccessToAllBuilds: true } }],
+      '/v1/builds/B/betaBuildLocalizations?limit=50': buildLocs,
+    };
+    const call = async (method, path, body) => {
+      calls.push(`${method} ${path}`);
+      bodies[`${method} ${path}`] = body;
+      if (method === 'GET') {
+        if (!(path in rows)) throw new Error(`unexpected GET ${path}`);
+        return { data: rows[path] };
+      }
+      return { data: { id: 'BL', attributes: body.data.attributes } };
+    };
+    return { call, calls, bodies };
+  };
+  const fresh = make([]);
+  await quiet(() => distribute(fresh.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.deepEqual(fresh.bodies['POST /v1/betaBuildLocalizations'].data.attributes, { locale: 'pt-BR', whatsNew: BETA_TEXT.whatToTest });
+  // App Store Connect makes an empty pt-BR localization for every build: the fixed line fills it.
+  const emptyText = make([{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: null } }]);
+  const filled = await quiet(() => distribute(emptyText.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.deepEqual(emptyText.bodies['PATCH /v1/betaBuildLocalizations/BL'].data.attributes, { whatsNew: BETA_TEXT.whatToTest });
+  assert.match(filled.out, /empty text set to the fixed line/);
+  const existing = make([{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: 'already there' } }]);
+  await quiet(() => distribute(existing.call, '300', { timeoutMs: 1000, pollMs: 1 }));
+  assert.ok(!existing.calls.some((c) => !c.startsWith('GET ')));
+});
+
+test('asc trimNotes keeps the newest lines within the limit (bipe-chat/bipe#1630)', () => {
+  const notes = ['newest', 'middle', 'oldest'].join('\n');
+  assert.equal(trimNotes(notes, 13), 'newest\nmiddle');
+  assert.equal(trimNotes(notes, 12), 'newest');
+  assert.equal(trimNotes('x'.repeat(20), 5), 'xxxxx');
+  assert.equal(trimNotes('', 10), '');
+  assert.equal(trimNotes('a\n\n  \nb', 10), 'a\nb');
+});
+
+test('asc external notes come from the changelog tool and fit the field (bipe-chat/bipe#1630)', () => {
+  const raw = changelogNotes();
+  assert.ok(raw.length > 0);
+  const notes = trimNotes(raw);
+  assert.ok(notes.length > 0 && notes.length <= WHATS_NEW_LIMIT);
+  assert.equal(notes.split('\n')[0], raw.split('\n')[0]);
+  assert.equal(externalNotes(), notes);
 });
 
 test('asc beta set is the fork TestFlight app and is never changed', () => {
@@ -710,7 +847,7 @@ test('asc external on the beta set uses its own external group and copies nothin
     '/v1/apps/S/betaAppReviewDetail': { id: 'R', attributes: CONTACT },
     '/v1/builds?filter[app]=S&filter[version]=300&limit=10': [{ id: 'B' }],
     '/v1/builds/B/buildBetaDetail': { attributes: { externalBuildState: 'READY_FOR_BETA_SUBMISSION' } },
-    '/v1/builds/B/betaBuildLocalizations?limit=50': [{ id: 'BL', attributes: { locale: 'pt-BR', whatToTest: 'x' } }],
+    '/v1/builds/B/betaBuildLocalizations?limit=50': [{ id: 'BL', attributes: { locale: 'pt-BR', whatsNew: 'x' } }],
   };
   const call = async (method, path) => {
     calls.push(`${method} ${path}`);
@@ -720,7 +857,7 @@ test('asc external on the beta set uses its own external group and copies nothin
     }
     return { data: {} };
   };
-  const { result, out } = await quiet(() => external(call, '300', { set: BETA, enable: true, summary: null }));
+  const { result, out } = await quiet(() => external(call, '300', { set: BETA, enable: true, summary: null, notes: 'x' }));
   assert.deepEqual(calls.filter((c) => !c.startsWith('GET ')), ['POST /v1/betaGroups/A/relationships/builds', 'POST /v1/betaAppReviewSubmissions']);
   assert.equal(result.group.attributes.name, 'Amigos');
   assert.match(out, /public link https:\/\/testflight\.apple\.com\/join\/x/);
@@ -737,7 +874,7 @@ test('asc external still submits when What to Test is rejected', async () => {
     }
     return base(method, path, body);
   };
-  const { result } = await quiet(() => external(call, '300', { enable: true, summary: null }));
+  const { result } = await quiet(() => external(call, '300', { enable: true, summary: null, notes: '• Something new' }));
   assert.ok(calls.includes('POST /v1/betaAppReviewSubmissions'));
   assert.equal(result.state, 'WAITING_FOR_BETA_REVIEW');
 });

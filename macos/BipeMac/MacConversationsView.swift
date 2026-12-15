@@ -17,11 +17,25 @@ struct MacConversationsView: View {
     }
     @State private var showingArchived = false
     @State private var startingChat = false
+    /// Spec chat-search findByHandle: the handle the start-chat sheet opens with.
+    @State private var startHandle = ""
+    @StateObject private var messageSearch = MacMessageSearch()
     @State private var selectedRequest: String?
     @State private var reordering = false
     @State private var notificationsRoom: String?
     @State private var photoPickerRoom: String?
     @State private var contextRoom: String?
+    /// Spec group-link: the group whose link sheet shows, and whether this account may make its link.
+    @State private var groupLinkRoom: String?
+    @State private var canMakeGroupLink = false
+    /// Spec person-profile: the person whose sheet shows.
+    @State private var profile: MacProfileTarget?
+    /// Spec group-details: the group whose details sheet shows.
+    @State private var groupDetailsRoom: String?
+    /// The toast of a sent report (spec report-chat sent).
+    @State private var reportNotice: String?
+    @ObservedObject private var groupLinks = MacGroupLinks.shared
+    @ObservedObject private var matrixLinks = MacMatrixLinks.shared
 
     /// The account keeps the open chat of each destination, so switching destinations comes back to it.
     private var selectedRoom: Binding<String?> {
@@ -76,16 +90,64 @@ struct MacConversationsView: View {
                 } else {
                     placeholder(BipeStrings.requestsTitle)
                 }
-            } else if let row = list.rows.first(where: { $0.id == selected }) {
-                MacChatView(room: row.room, name: row.name, drafts: account.drafts, media: account.media, face: row.avatar,
-                            forwardTargets: list.rows, opensPhotoPicker: photoPickerRoom == row.id).id(row.id)
+            } else if let row = list.rows.first(where: { $0.id == selected }), let client = account.client {
+                MacChatView(room: row.room, name: row.name, client: client, drafts: account.drafts, media: account.media,
+                            blocked: account.blocked, face: row.avatar, forwardTargets: list.rows,
+                            opensPhotoPicker: photoPickerRoom == row.id,
+                            focus: account.messageFocus?.roomID == row.id ? account.messageFocus : nil,
+                            openChat: openChat).id(row.id)
                     .environment(\.bipeHandles, account.handles)
                     .environment(\.bipeCompanySeals, account.seals)
+                    // Spec group-link: admins who can change power levels (canOwnUserSendState m.room.power_levels).
+                    .task(id: row.id) {
+                        canMakeGroupLink = false
+                        guard !row.isDm, let levels = try? await row.room.getPowerLevels() else { return }
+                        canMakeGroupLink = levels.canOwnUserSendState(stateEvent: .roomPowerLevels)
+                    }
+                    .toolbar {
+                        // Spec person-profile fromDm: the DM's info screen (ADR 0141).
+                        if row.isDm, let peer = row.avatar.userID {
+                            ToolbarItem(placement: .automatic) {
+                                Button { profile = MacProfileTarget(userID: peer, dmRoomID: row.id) } label: {
+                                    Image(decorative: "info").resizable().scaledToFit().frame(width: 18, height: 18)
+                                }
+                                .help(BipeStrings.dmDetailsTitle).accessibilityLabel(BipeStrings.dmDetailsTitle)
+                            }
+                        }
+                        // Spec group-details: the group's info screen.
+                        if !row.isDm {
+                            ToolbarItem(placement: .automatic) {
+                                Button { groupDetailsRoom = row.id } label: {
+                                    Image(decorative: "info").resizable().scaledToFit().frame(width: 18, height: 18)
+                                }
+                                .help(BipeStrings.appGroupDetailsTitle).accessibilityLabel(BipeStrings.appGroupDetailsTitle)
+                            }
+                        }
+                        if !row.isDm, canMakeGroupLink {
+                            ToolbarItem(placement: .automatic) {
+                                Button(BipeStrings.groupLinkTitle) { groupLinkRoom = row.id }.help(BipeStrings.groupLinkTitle)
+                            }
+                        }
+                    }
             } else {
                 placeholder(scope.title)
             }
         }
         .searchable(text: searchBinding, placement: .sidebar, prompt: BipeStrings.appSearchPlaceholder)
+        .searchSuggestions {
+            if search.isEmpty, let recent = account.recentSearches { MacRecentSearchSuggestions(recent: recent) }
+        }
+        // Spec chat-search editQuery: the message search follows the field, at most every 150 ms.
+        .task(id: search) {
+            guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            let rooms = Dictionary(list.rows.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            await messageSearch.search(search, client: account.client, rooms: rooms)
+        }
+        // Spec chat-search recent: a chat opened from a search keeps the query.
+        .onChange(of: selected) { _, room in
+            if room != nil, !search.isEmpty { account.recentSearches?.add(search) }
+            if room != account.messageFocus?.roomID { account.messageFocus = nil }
+        }
         .onChange(of: showingArchived) { _, archived in
             // A chat that start chat just opened has no row yet, and stays selected.
             if list.rows.first(where: { $0.id == selected })?.isArchived != archived, list.rows.contains(where: { $0.id == selected }) {
@@ -95,8 +157,79 @@ struct MacConversationsView: View {
         }
         .onChange(of: favourites.count) { _, count in if count < 2 { reordering = false } }
         .onDisappear { reordering = false }
+        .sheet(item: $profile) { target in
+            MacPersonProfileSheet(account: account, target: target,
+                                  openChat: { room in profile = nil; openChat(room) },
+                                  openNotifications: { room in profile = nil; notificationsRoom = room },
+                                  reported: { reportNotice = $0 },
+                                  cleared: { room, marker in
+                                      profile = nil
+                                      list.cleared(roomID: room, marker: marker)
+                                      if selected == room { selectedRoom.wrappedValue = nil }
+                                  },
+                                  close: { profile = nil })
+        }
+        .sheet(isPresented: Binding(get: { groupDetailsRoom != nil }, set: { if !$0 { groupDetailsRoom = nil } })) {
+            if let id = groupDetailsRoom, let row = list.rows.first(where: { $0.id == id }), let client = account.client {
+                MacGroupDetailsSheet(account: account, room: row.room, client: client, face: row.avatar,
+                                     openProfile: { user in
+                                         groupDetailsRoom = nil
+                                         // The group sheet closes first; then the profile sheet opens.
+                                         Task { try? await Task.sleep(for: .milliseconds(400)); profile = MacProfileTarget(userID: user, dmRoomID: nil) }
+                                     },
+                                     openNotifications: { room in groupDetailsRoom = nil; notificationsRoom = room },
+                                     reported: { reportNotice = $0 },
+                                     left: { room in
+                                         groupDetailsRoom = nil
+                                         if selected == room { selectedRoom.wrappedValue = nil }
+                                     },
+                                     close: { groupDetailsRoom = nil })
+                    .environment(\.bipeHandles, account.handles)
+            }
+        }
+        .alert(reportNotice ?? "", isPresented: Binding(get: { reportNotice != nil }, set: { if !$0 { reportNotice = nil } })) {
+            Button(BipeStrings.appClose, role: .cancel) {}
+        }
         .sheet(isPresented: $startingChat) {
-            MacStartChatSheet(account: account, opened: { room in startingChat = false; openChat(room) }, close: { startingChat = false })
+            MacStartChatSheet(account: account, initial: startHandle, opened: { room in startingChat = false; openChat(room) },
+                              close: { startingChat = false })
+        }
+        .sheet(isPresented: Binding(get: { groupLinkRoom != nil }, set: { if !$0 { groupLinkRoom = nil } })) {
+            if let row = list.rows.first(where: { $0.id == groupLinkRoom }) {
+                MacGroupLinkSheet(account: account, room: row.room) { groupLinkRoom = nil }
+            }
+        }
+        // Spec group-link-open: a group link tapped in a message, in the destination on screen.
+        .sheet(item: Binding(get: { account.destination == scope ? groupLinks.pending : nil },
+                             set: { if $0 == nil { groupLinks.pending = nil } })) { pending in
+            MacGroupLinkOpenSheet(account: account, code: pending.code, opened: { room in
+                groupLinks.pending = nil
+                // A personal account lists groups under Grupos; a company account lists them with its chats.
+                if account.isCompany || scope == .groups {
+                    openChat(room)
+                } else {
+                    account.selectedRooms[.groups] = room
+                    account.destination = .groups
+                }
+            }, close: { groupLinks.pending = nil })
+        }
+        // Spec room-link-open: a matrix.to or matrix: link tapped in a message, in the destination on screen.
+        .sheet(item: Binding(get: { account.destination == scope ? matrixLinks.pending : nil },
+                             set: { if $0 == nil { matrixLinks.pending = nil } })) { link in
+            if let client = account.client {
+                MacRoomLinkOpenSheet(client: client, link: link, media: account.media, opened: { room, eventID in
+                    matrixLinks.pending = nil
+                    // Spec room-link-open notes: an event link opens the chat at the message, as chat-search openMessage.
+                    account.messageFocus = eventID.map { MacMessageFocus(roomID: room, eventID: $0) }
+                    let isGroup = list.rows.first(where: { $0.id == room })?.isDm == false
+                    if account.isCompany || scope == .groups || !isGroup {
+                        openChat(room)
+                    } else {
+                        account.selectedRooms[.groups] = room
+                        account.destination = .groups
+                    }
+                }, close: { matrixLinks.pending = nil })
+            }
         }
         .sheet(isPresented: Binding(get: { notificationsRoom != nil }, set: { if !$0 { notificationsRoom = nil } })) {
             if let row = list.rows.first(where: { $0.id == notificationsRoom }) {
@@ -108,6 +241,13 @@ struct MacConversationsView: View {
     private func placeholder(_ title: String) -> some View {
         Text(title).macFont(.largeTitle).foregroundStyle(BipeColor.inkSecondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(BipeColor.surfaceBase)
+    }
+
+    /// Spec chat-search openMessage: opens the chat and scrolls to the message.
+    private func openMessage(_ hit: MacMessageHit) {
+        account.recentSearches?.add(search)
+        account.messageFocus = MacMessageFocus(roomID: hit.roomID, eventID: hit.eventID)
+        openChat(hit.roomID)
     }
 
     /// The room opens as soon as sync lists it. The selection waits for its row.
@@ -170,6 +310,7 @@ struct MacConversationsView: View {
             }
             ForEach(rows) { row in
                 MacChatRow(row: row, media: account.media, isSelected: selected == row.id)
+                    .environment(\.bipeCompanySeals, account.seals)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .modifier(MacSidebarSelection(isSelected: selected == row.id, isContextTarget: contextRoom == row.id)).tag(row.id)
                     .listRowInsets(EdgeInsets())
@@ -178,6 +319,19 @@ struct MacConversationsView: View {
                             begin: { contextRoom = row.id }, end: { contextRoom = nil }).accessibilityHidden(true)
                     }
                     .accessibilityActions { rowMenu(row) }
+            }
+            // Spec chat-search messages: under the chats, with their header.
+            if !search.isEmpty, !messageSearch.hits.isEmpty {
+                Section {
+                    ForEach(messageSearch.hits) { hit in
+                        Button { openMessage(hit) } label: { MacMessageHitRow(hit: hit) }
+                            .buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
+                            .listRowInsets(EdgeInsets())
+                            .onAppear { if hit.id == messageSearch.hits.last?.id { Task { await messageSearch.loadMore() } } }
+                    }
+                } header: {
+                    Text(BipeStrings.searchMessages)
+                }
             }
             if !showingArchived {
                 Button(BipeStrings.archivedTitle) { showingArchived = true }
@@ -189,9 +343,20 @@ struct MacConversationsView: View {
         }
         .listStyle(.sidebar).scrollContentBackground(.hidden)
         .overlay {
-            if rows.isEmpty, favourites.isEmpty {
+            if rows.isEmpty, favourites.isEmpty, search.isEmpty || messageSearch.hits.isEmpty {
                 if !list.loaded { ProgressView() }
-                else {
+                else if search.hasPrefix("@") {
+                    // Spec chat-search notes: no result for an @ opens findByHandle.
+                    VStack(spacing: 8) {
+                        Text(BipeStrings.appSearchNoResults(search)).macFont(.body).foregroundStyle(BipeColor.inkSecondary)
+                        Button(BipeStrings.appSearchFindHandle) {
+                            startHandle = String(search.dropFirst())
+                            startingChat = true
+                        }
+                        Text(BipeStrings.startChatSearchByHandle).macFont(.footnote).foregroundStyle(BipeColor.inkSecondary)
+                    }
+                    .multilineTextAlignment(.center).padding(24)
+                } else {
                     Text(!search.isEmpty ? BipeStrings.appSearchNoResults(search)
                          : showingArchived ? BipeStrings.archivedEmpty
                          : scope == .groups ? BipeStrings.appGroupsEmpty : BipeStrings.appChatListEmpty)
@@ -214,7 +379,9 @@ struct MacConversationsView: View {
             case .notifications: true
             case .archive: !row.isArchived
             case .unarchive: row.isArchived
-            case .details, .deleteDm: false
+            // Spec chat-row-actions details: person-profile for a DM, group-details for a group.
+            case .details: !row.isDm || row.avatar.userID != nil
+            case .deleteDm: false
             }
         }
     }
@@ -232,7 +399,10 @@ struct MacConversationsView: View {
         case .notifications: notificationsRoom = row.id
         case .archive: Task { await list.setArchived(row, value: true) }
         case .unarchive: Task { await list.setArchived(row, value: false) }
-        case .details, .deleteDm: break
+        case .details:
+            if !row.isDm { groupDetailsRoom = row.id }
+            else if let peer = row.avatar.userID { profile = MacProfileTarget(userID: peer, dmRoomID: row.id) }
+        case .deleteDm: break
         }
     }
 
@@ -260,10 +430,12 @@ private struct MacChatRow: View {
     private var secondaryInk: Color { isSelected ? BipeColor.inkOnAccent : BipeColor.inkSecondary }
     var body: some View {
         HStack(spacing: 12) {
-            MacAvatar(name: row.name, media: media, url: row.avatar.url, userID: row.avatar.userID, members: row.avatar.members)
+            MacAvatar(name: row.name, media: media, url: row.avatar.url, userID: row.avatar.userID, members: row.avatar.members,
+                      official: row.avatar.official)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.name).macFont(.headline).lineLimit(1)
+                    MacNameMarks(isDm: row.isDm, peerID: row.avatar.userID, official: row.isNewsRoom)
                     Spacer(minLength: 0)
                     if let date = row.date {
                         Text(time(date)).macFont(.caption).monospacedDigit().foregroundStyle(secondaryInk)
@@ -355,7 +527,8 @@ private struct MacFavouritesGrid<MenuContent: View>: View {
     private func cell(_ row: MacRoomSummary) -> some View {
         let isSelected = selected == row.id
         return VStack(spacing: 6) {
-            MacAvatar(name: row.name, media: media, url: row.avatar.url, userID: row.avatar.userID, members: row.avatar.members, size: 72)
+            MacAvatar(name: row.name, media: media, url: row.avatar.url, userID: row.avatar.userID, members: row.avatar.members, size: 72,
+                      official: row.avatar.official)
                 .overlay(alignment: .topTrailing) {
                     if row.attention.isUnread {
                         Circle().fill(BipeColor.accentFill).frame(width: 12, height: 12)

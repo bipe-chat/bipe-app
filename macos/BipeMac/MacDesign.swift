@@ -62,7 +62,6 @@ struct MacNotice: View {
 struct MacSenderLine: View {
     let message: MacMessage
     @Environment(\.bipeHandles) private var handles
-    @Environment(\.bipeCompanySeals) private var seals
 
     var body: some View {
         let name = message.senderNameAmbiguous
@@ -71,11 +70,8 @@ struct MacSenderLine: View {
         HStack(spacing: 4) {
             Text(message.senderRole?.senderBadge.map { name + " · " + $0 } ?? name)
                 .macFont(.subheadline).fontWeight(.semibold).foregroundStyle(BipeColor.accentInk)
-            if let mark = seals?.mark(for: message.senderID) {
-                Image(mark.isSuspended ? "seal-warning" : "seal-check")
-                    .renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
-                    .foregroundStyle(mark.tint).accessibilityLabel(mark.label)
-            }
+            if BipeOfficialAccounts.isOfficial(message.senderID) { MacOfficialBadge() }
+            MacSealMark(userID: message.senderID, size: 14)
         }
     }
 }
@@ -126,6 +122,10 @@ struct MacMessageView: View {
                         .buttonStyle(.plain).accessibilityLabel(BipeStrings.a11yOpenOriginal)
                         .task(id: reply.eventId) { await loadReply() }
                     }
+                    // Voice messages show the forward in their source line (voice-message); every other kind here.
+                    if !message.isDeleted, message.voice == nil, let line = BipeForwardMark.line(count: message.forwardCount) {
+                        MacForwardLine(source: line)
+                    }
                     if message.isDeleted {
                         Text(message.isOwn ? BipeStrings.appMessageDeletedOwn : BipeStrings.appMessageDeleted)
                             .macFont(.body).italic().foregroundStyle(BipeColor.inkSecondary)
@@ -139,6 +139,12 @@ struct MacMessageView: View {
                                      pauseSecondsLeft: pauseSecondsLeft, media: media)
                     } else if let file = message.file {
                         MacFileView(file: file, media: media).disabled(secondsLeft > 0)
+                    } else if let voice = message.voice {
+                        MacVoiceView(voice: voice, rowID: message.id, media: media)
+                    }
+                    if !message.isDeleted, message.voice?.isVoice == true, !message.richText.text.isEmpty {
+                        // ADR 0023: the caption of a voice message is the sender's transcript.
+                        Text(BipeStrings.voiceTranscriptTitle).macFont(.caption).fontWeight(.semibold).foregroundStyle(BipeColor.inkSecondary)
                     }
                     if !message.isDeleted, !message.richText.text.isEmpty {
                         if secondsLeft > 0 { richText } else { richText.textSelection(.enabled) }
@@ -153,6 +159,7 @@ struct MacMessageView: View {
                         if message.isEdited, !message.isDeleted { Text(BipeStrings.appMessageEdited).macFont(.caption2).foregroundStyle(BipeColor.inkSecondary) }
                         if message.pending, !message.isDeleted { Text(BipeStrings.appTimelineSending).macFont(.caption).foregroundStyle(BipeColor.inkSecondary) }
                         if message.failed, !message.isDeleted { Text(BipeStrings.appTimelineFailed).macFont(.caption).foregroundStyle(BipeColor.trustDangerInk) }
+                        if let receipt = message.receipt, !message.isDeleted { MacReceiptTick(receipt: receipt) }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -168,7 +175,13 @@ struct MacMessageView: View {
             }.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
             if !message.isOwn { Spacer(minLength: 48) }
         }
-        .environment(\.openURL, OpenURLAction { url in pauseSecondsLeft(.now) > 0 ? .handled : .systemAction })
+        .environment(\.openURL, OpenURLAction { url in
+            if pauseSecondsLeft(.now) > 0 { return .handled }
+            // Spec group-link-open: a bipe.chat/g/ link opens in the app, not in the browser. Spec room-link-open: so does
+            // a matrix.to or matrix: link to a room, an alias or an event.
+            return MainActor.assumeIsolated { MacGroupLinks.shared.offer(url) || MacMatrixLinks.shared.offer(url) }
+                ? .handled : .systemAction
+        })
         .contextMenu {
             if !message.isDeleted, message.canReact {
                 ControlGroup {
@@ -186,7 +199,7 @@ struct MacMessageView: View {
             }
             ForEach(menuItems, id: \.self) { item in
                 Button(role: item.isDestructive ? .destructive : nil) { choose(item) } label: {
-                    Label(item.title, systemImage: item.symbol)
+                    Label(message.title(of: item), systemImage: item.symbol)
                 }.disabled(item == .copy && secondsLeft > 0)
             }
         }
@@ -195,12 +208,38 @@ struct MacMessageView: View {
                 Button(BipeStrings.a11yOpenOriginal) { openOriginal(reply.eventId) }
             }
             if !message.isDeleted, message.canReact { Button(BipeStrings.a11yReact) { showingEmoji = true } }
-            ForEach(menuItems, id: \.self) { item in Button(item.title) { choose(item) }.disabled(item == .copy && pauseSecondsLeft(.now) > 0) }
+            ForEach(menuItems, id: \.self) { item in Button(message.title(of: item)) { choose(item) }.disabled(item == .copy && pauseSecondsLeft(.now) > 0) }
         }
     }
 
     private var richText: some View {
         Text(MacRichText.attributed(message.richText, emoteSender: message.isEmote ? message.sender : nil, bodySize: bodySize))
             .macFont(.body).tint(BipeColor.accentInk).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Spec read-receipts: the tick of an own message, with the same glyphs, colours and labels as the phones.
+struct MacReceiptTick: View {
+    let receipt: MacReceipt
+
+    private var icon: String { receipt.tick == .sent ? "check" : "checks" }
+    private var tint: Color { receipt.tick == .read ? BipeColor.accentInk : BipeColor.inkSecondary }
+    private var label: String {
+        switch receipt.tick {
+        case .sent: BipeStrings.appReceiptSent
+        case .delivered: BipeStrings.appReceiptDelivered
+        case .read: BipeStrings.appReceiptRead
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(decorative: icon).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
+                .foregroundStyle(tint)
+                .accessibilityLabel(label)
+            if receipt.showsLabel {
+                Text(label).macFont(.caption).foregroundStyle(BipeColor.inkSecondary).accessibilityHidden(true)
+            }
+        }
     }
 }

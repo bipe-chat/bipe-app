@@ -196,6 +196,16 @@ public enum BipeStrings {
 
     public static var badgeCompanySuspended: String { NSLocalizedString("bipe_badge_company_suspended", tableName: "Bipe", bundle: .module, comment: "") }
 
+    public static var badgeSealIssuer: String { NSLocalizedString("bipe_badge_seal_issuer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var badgeSealCountry: String { NSLocalizedString("bipe_badge_seal_country", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var badgeOrgId: String { NSLocalizedString("bipe_badge_org_id", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var badgeOrgBody: String { NSLocalizedString("bipe_badge_org_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var badgeForeignBody: String { NSLocalizedString("bipe_badge_foreign_body", tableName: "Bipe", bundle: .module, comment: "") }
+
     public static func cvmRegistered(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_cvm_registered", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
@@ -493,6 +503,20 @@ public enum BipeStrings {
     public static var settingsLanguage: String { NSLocalizedString("bipe_settings_language", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var settingsLanguageFooter: String { NSLocalizedString("bipe_settings_language_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var settingsLanguageIosFooter: String { NSLocalizedString("bipe_settings_language_ios_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var settingsLanguageRegion: String { NSLocalizedString("bipe_settings_language_region", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var settingsRegion: String { NSLocalizedString("bipe_settings_region", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var settingsRegionFooter: String { NSLocalizedString("bipe_settings_region_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var languagePt: String { NSLocalizedString("bipe_language_pt", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var languageEn: String { NSLocalizedString("bipe_language_en", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var regionBr: String { NSLocalizedString("bipe_region_br", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var settingsSharePresenceFooter: String { NSLocalizedString("bipe_settings_share_presence_footer", tableName: "Bipe", bundle: .module, comment: "") }
 
@@ -1297,6 +1321,68 @@ public enum BipeStrings {
     }
 
     public static var pinForgot: String { NSLocalizedString("bipe_pin_forgot", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func pinReasonEmailSet(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_email_set", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonEmailRemove(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_email_remove", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonLinkComputer(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_link_computer", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonApproveDevice(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_approve_device", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonRecoveryKey(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_recovery_key", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonChange(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_change", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonGuardians(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_guardians", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonDelete(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_delete", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func pinReasonSoftLogout(_ p1: String, _ p2: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_reason_soft_logout", tableName: "Bipe", bundle: .module, comment: ""), p1, p2)
+    }
+
+    public static var pinForgotTitle: String { NSLocalizedString("bipe_pin_forgot_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func pinForgotEmail(_ p1: String, _ p2: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_forgot_email", tableName: "Bipe", bundle: .module, comment: ""), p1, p2)
+    }
+
+    public static var pinForgotNone: String { NSLocalizedString("bipe_pin_forgot_none", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func pinForgotPhone(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_pin_forgot_phone", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var pinForgotPhoneAction: String { NSLocalizedString("bipe_pin_forgot_phone_action", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetBiometric: String { NSLocalizedString("bipe_pin_reset_biometric", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetCancel: String { NSLocalizedString("bipe_pin_reset_cancel", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetCancelled: String { NSLocalizedString("bipe_pin_reset_cancelled", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetPending: String { NSLocalizedString("bipe_pin_reset_pending", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetExpired: String { NSLocalizedString("bipe_pin_reset_expired", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var pinResetAddEmail: String { NSLocalizedString("bipe_pin_reset_add_email", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var pinChangeTitle: String { NSLocalizedString("bipe_pin_change_title", tableName: "Bipe", bundle: .module, comment: "") }
 
@@ -2446,6 +2532,94 @@ public enum BipeStrings {
 
     public static var linkedDevicesError: String { NSLocalizedString("bipe_linked_devices_error", tableName: "Bipe", bundle: .module, comment: "") }
 
+    public static var devicesGroupTitle: String { NSLocalizedString("bipe_devices_group_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func devicesSummary(_ p1: String, _ p2: String) -> String {
+        String(format: NSLocalizedString("bipe_devices_summary", tableName: "Bipe", bundle: .module, comment: ""), p1, p2)
+    }
+
+    public static func devicesSummaryUnknown(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_devices_summary_unknown", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var devicesSectionDevices: String { NSLocalizedString("bipe_devices_section_devices", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSectionPrograms: String { NSLocalizedString("bipe_devices_section_programs", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSectionAssistants: String { NSLocalizedString("bipe_devices_section_assistants", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesNoAssistants: String { NSLocalizedString("bipe_devices_no_assistants", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesNoAssistantsFooter: String { NSLocalizedString("bipe_devices_no_assistants_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSectionOthersAssistants: String { NSLocalizedString("bipe_devices_section_others_assistants", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesThisDevice: String { NSLocalizedString("bipe_devices_this_device", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesThisDeviceHint: String { NSLocalizedString("bipe_devices_this_device_hint", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesLinkComputerOrBrowser: String { NSLocalizedString("bipe_devices_link_computer_or_browser", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSignOutOthers: String { NSLocalizedString("bipe_devices_sign_out_others", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSignOutOthersTitle: String { NSLocalizedString("bipe_devices_sign_out_others_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesSignOutOthersBody: String { NSLocalizedString("bipe_devices_sign_out_others_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesUnknownWarning: String { NSLocalizedString("bipe_devices_unknown_warning", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesInBrazil: String { NSLocalizedString("bipe_devices_in_brazil", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var devicesOutsideBrazil: String { NSLocalizedString("bipe_devices_outside_brazil", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindPhone: String { NSLocalizedString("bipe_device_kind_phone", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindComputer: String { NSLocalizedString("bipe_device_kind_computer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindBrowser: String { NSLocalizedString("bipe_device_kind_browser", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindAssistant: String { NSLocalizedString("bipe_device_kind_assistant", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindBridge: String { NSLocalizedString("bipe_device_kind_bridge", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceKindUnknown: String { NSLocalizedString("bipe_device_kind_unknown", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func deviceDetailLinkedAt(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_device_detail_linked_at", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func deviceDetailLinkedBy(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_device_detail_linked_by", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var deviceDetailBridgeSees: String { NSLocalizedString("bipe_device_detail_bridge_sees", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailAttested: String { NSLocalizedString("bipe_device_detail_attested", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailNotAttested: String { NSLocalizedString("bipe_device_detail_not_attested", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func deviceDetailIp(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_device_detail_ip", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func deviceDetailPlace(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_device_detail_place", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func deviceDetailId(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_device_detail_id", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var deviceDetailIdCopied: String { NSLocalizedString("bipe_device_detail_id_copied", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailReadsAll: String { NSLocalizedString("bipe_device_detail_reads_all", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailReadsAllFooter: String { NSLocalizedString("bipe_device_detail_reads_all_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailReadsOwnOnly: String { NSLocalizedString("bipe_device_detail_reads_own_only", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var deviceDetailReadsFailed: String { NSLocalizedString("bipe_device_detail_reads_failed", tableName: "Bipe", bundle: .module, comment: "") }
+
     public static var linkComputerWarningTitle: String { NSLocalizedString("bipe_link_computer_warning_title", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var linkComputerWarningBody: String { NSLocalizedString("bipe_link_computer_warning_body", tableName: "Bipe", bundle: .module, comment: "") }
@@ -3288,32 +3462,6 @@ public enum BipeStrings {
 
     public static var archivedTitle: String { NSLocalizedString("bipe_archived_title", tableName: "Bipe", bundle: .module, comment: "") }
 
-    public static var groupActionAddExistingRooms: String { NSLocalizedString("bipe_group_action_add_existing_rooms", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupActionManageRooms: String { NSLocalizedString("bipe_group_action_manage_rooms", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonCreatingRoom: String { NSLocalizedString("bipe_group_common_creating_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonCurrentUserLeftRoom: String { NSLocalizedString("bipe_group_common_current_user_left_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonLeavingRoom: String { NSLocalizedString("bipe_group_common_leaving_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonPrivateRoom: String { NSLocalizedString("bipe_group_common_private_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonPublicRoom: String { NSLocalizedString("bipe_group_common_public_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonRoom: String { NSLocalizedString("bipe_group_common_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonRoomName: String { NSLocalizedString("bipe_group_common_room_name", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupCommonRooms(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_common_rooms", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupCommonTopic: String { NSLocalizedString("bipe_group_common_topic", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonTopicPlaceholder: String { NSLocalizedString("bipe_group_common_topic_placeholder", tableName: "Bipe", bundle: .module, comment: "") }
-
     public static func groupCryptoHistoryVisible(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_group_crypto_history_visible", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
@@ -3330,176 +3478,6 @@ public enum BipeStrings {
         String(format: NSLocalizedString("bipe_group_notification_unread_notified_messages_in_room_rooms", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
 
-    public static var groupScreenAdvancedSettingsHideInviteAvatarsToggleTitle: String { NSLocalizedString("bipe_group_screen_advanced_settings_hide_invite_avatars_toggle_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenAdvancedSettingsShowMediaTimelinePrivateRooms: String { NSLocalizedString("bipe_group_screen_advanced_settings_show_media_timeline_private_rooms", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberBan: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_ban", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberBanMemberConfirmationDescription: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_ban_member_confirmation_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberBanMemberFromSpaceConfirmationDescription: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_ban_member_from_space_confirmation_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberKickMemberConfirmationDescription: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_kick_member_confirmation_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberKickMemberFromSpaceConfirmationDescription: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_kick_member_from_space_confirmation_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberUnban: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_unban", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenBottomSheetManageRoomMemberUnbanMemberConfirmationDescription: String { NSLocalizedString("bipe_group_screen_bottom_sheet_manage_room_member_unban_member_confirmation_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomActionCreateRoom: String { NSLocalizedString("bipe_group_screen_create_room_action_create_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomErrorCreatingRoom: String { NSLocalizedString("bipe_group_screen_create_room_error_creating_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomNewRoomTitle: String { NSLocalizedString("bipe_group_screen_create_room_new_room_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomPublicOptionDescription: String { NSLocalizedString("bipe_group_screen_create_room_public_option_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomRoomVisibilitySectionTitle: String { NSLocalizedString("bipe_group_screen_create_room_room_visibility_section_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenCreateRoomTopicLabel: String { NSLocalizedString("bipe_group_screen_create_room_topic_label", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenDeactivateAccountListItem2: String { NSLocalizedString("bipe_group_screen_deactivate_account_list_item_2", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomCancelKnockAlertDescription: String { NSLocalizedString("bipe_group_screen_join_room_cancel_knock_alert_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomKnockSentDescription: String { NSLocalizedString("bipe_group_screen_join_room_knock_sent_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomSubtitleKnock: String { NSLocalizedString("bipe_group_screen_join_room_subtitle_knock", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomSubtitleNoPreview: String { NSLocalizedString("bipe_group_screen_join_room_subtitle_no_preview", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomTitleKnock: String { NSLocalizedString("bipe_group_screen_join_room_title_knock", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenKnockRequestsListBanAlertDescription(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_knock_requests_list_ban_alert_description", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static func groupScreenKnockRequestsListDeclineAlertDescription(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_knock_requests_list_decline_alert_description", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenKnockRequestsListEmptyStateDescription: String { NSLocalizedString("bipe_group_screen_knock_requests_list_empty_state_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenLeaveSpaceSubmit(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_leave_space_submit", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenLeaveSpaceSubtitle: String { NSLocalizedString("bipe_group_screen_leave_space_subtitle", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenLeaveSpaceSubtitleOnlyLastAdmin: String { NSLocalizedString("bipe_group_screen_leave_space_subtitle_only_last_admin", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenManageAuthorizedSpacesHeader: String { NSLocalizedString("bipe_group_screen_manage_authorized_spaces_header", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenMediaBrowserFilesEmptyStateSubtitle: String { NSLocalizedString("bipe_group_screen_media_browser_files_empty_state_subtitle", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenMediaBrowserMediaEmptyStateSubtitle: String { NSLocalizedString("bipe_group_screen_media_browser_media_empty_state_subtitle", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomAliasResolverResolveAliasFailure: String { NSLocalizedString("bipe_group_screen_room_alias_resolver_resolve_alias_failure", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangePermissionsManageSpaceRooms: String { NSLocalizedString("bipe_group_screen_room_change_permissions_manage_space_rooms", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangePermissionsRoomAvatar: String { NSLocalizedString("bipe_group_screen_room_change_permissions_room_avatar", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangePermissionsRoomName: String { NSLocalizedString("bipe_group_screen_room_change_permissions_room_name", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangePermissionsRoomTopic: String { NSLocalizedString("bipe_group_screen_room_change_permissions_room_topic", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangeRoleConfirmChangeOwnersDescription: String { NSLocalizedString("bipe_group_screen_room_change_role_confirm_change_owners_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomChangeRoleConfirmDemoteSelfDescription: String { NSLocalizedString("bipe_group_screen_room_change_role_confirm_demote_self_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsAddTopicTitle: String { NSLocalizedString("bipe_group_screen_room_details_add_topic_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsBadgePublic: String { NSLocalizedString("bipe_group_screen_room_details_badge_public", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsEditionErrorTitle: String { NSLocalizedString("bipe_group_screen_room_details_edition_error_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsErrorMuting: String { NSLocalizedString("bipe_group_screen_room_details_error_muting", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsErrorUnmuting: String { NSLocalizedString("bipe_group_screen_room_details_error_unmuting", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsLeaveRoomTitle: String { NSLocalizedString("bipe_group_screen_room_details_leave_room_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsShareRoomTitle: String { NSLocalizedString("bipe_group_screen_room_details_share_room_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsTitle: String { NSLocalizedString("bipe_group_screen_room_details_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDetailsUpdatingRoom: String { NSLocalizedString("bipe_group_screen_room_details_updating_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomDirectorySearchTitle: String { NSLocalizedString("bipe_group_screen_room_directory_search_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomEncryptedHistoryBannerUnverified: String { NSLocalizedString("bipe_group_screen_room_encrypted_history_banner_unverified", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomMemberListManageMemberRemoveConfirmationBan: String { NSLocalizedString("bipe_group_screen_room_member_list_manage_member_remove_confirmation_ban", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomMemberListManageMemberUnbanMessage: String { NSLocalizedString("bipe_group_screen_room_member_list_manage_member_unban_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomMemberListManageMemberUnbanTitle: String { NSLocalizedString("bipe_group_screen_room_member_list_manage_member_unban_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomMemberListRoomMembersHeaderTitle: String { NSLocalizedString("bipe_group_screen_room_member_list_room_members_header_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomMentionsAtRoomSubtitle: String { NSLocalizedString("bipe_group_screen_room_mentions_at_room_subtitle", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenRoomMultipleKnockRequestsTitle(_ p1: String, _ p2: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_room_multiple_knock_requests_title", tableName: "Bipe", bundle: .module, comment: ""), p1, p2)
-    }
-
-    public static var groupScreenRoomRolesAndPermissionsRoomDetails: String { NSLocalizedString("bipe_group_screen_room_roles_and_permissions_room_details", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenRoomSingleKnockRequestTitle(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_room_single_knock_request_title", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenRoomlistA11yCreateMessage: String { NSLocalizedString("bipe_group_screen_roomlist_a11y_create_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomlistFilterRooms: String { NSLocalizedString("bipe_group_screen_roomlist_filter_rooms", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomlistFilterRoomsEmptyStateTitle: String { NSLocalizedString("bipe_group_screen_roomlist_filter_rooms_empty_state_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSecurityAndPrivacyEnableEncryptionAlertDescription: String { NSLocalizedString("bipe_group_screen_security_and_privacy_enable_encryption_alert_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenSecurityAndPrivacyRoomAccessFooter(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_security_and_privacy_room_access_footer", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static func groupScreenSecurityAndPrivacyRoomDirectoryVisibilitySectionFooter(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_security_and_privacy_room_directory_visibility_section_footer", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenSecurityAndPrivacyRoomPublishingSectionFooter: String { NSLocalizedString("bipe_group_screen_security_and_privacy_room_publishing_section_footer", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSecurityAndPrivacyRoomPublishingSectionHeader: String { NSLocalizedString("bipe_group_screen_security_and_privacy_room_publishing_section_header", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSecurityAndPrivacyRoomVisibilitySectionFooter: String { NSLocalizedString("bipe_group_screen_security_and_privacy_room_visibility_section_footer", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSpaceAddRoomAction: String { NSLocalizedString("bipe_group_screen_space_add_room_action", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSpaceAddRoomsRoomAccessDescription: String { NSLocalizedString("bipe_group_screen_space_add_rooms_room_access_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSpaceEmptyStateTitle: String { NSLocalizedString("bipe_group_screen_space_empty_state_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSpaceListEmptyStateTitle: String { NSLocalizedString("bipe_group_screen_space_list_empty_state_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenSpaceRemoveRoomsConfirmationContent: String { NSLocalizedString("bipe_group_screen_space_remove_rooms_confirmation_content", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenSpaceRemoveRoomsConfirmationTitle(_ p1: String, _ p2: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_space_remove_rooms_confirmation_title", tableName: "Bipe", bundle: .module, comment: ""), p1, p2)
-    }
-
-    public static func groupScreenSpaceRemoveRoomsConfirmationTitleIos(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_space_remove_rooms_confirmation_title_ios", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenStartChatJoinRoomByAddressAction: String { NSLocalizedString("bipe_group_screen_start_chat_join_room_by_address_action", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenStartChatJoinRoomByAddressRoomFound: String { NSLocalizedString("bipe_group_screen_start_chat_join_room_by_address_room_found", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenStartChatJoinRoomByAddressRoomNotFound: String { NSLocalizedString("bipe_group_screen_start_chat_join_room_by_address_room_not_found", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenStartChatJoinRoomByAddressSupportingText: String { NSLocalizedString("bipe_group_screen_start_chat_join_room_by_address_supporting_text", tableName: "Bipe", bundle: .module, comment: "") }
-
     public static func groupStateEventRoomCreated(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_group_state_event_room_created", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
@@ -3507,12 +3485,6 @@ public enum BipeStrings {
     public static var groupStateEventRoomCreatedByYou: String { NSLocalizedString("bipe_group_state_event_room_created_by_you", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var groupA11yTombstonedRoom: String { NSLocalizedString("bipe_group_a11y_tombstoned_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupActionLeaveRoom: String { NSLocalizedString("bipe_group_action_leave_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupActionReportRoom: String { NSLocalizedString("bipe_group_action_report_room", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupCommonAndroidShortcutsRemoveReasonLeftRoom: String { NSLocalizedString("bipe_group_common_android_shortcuts_remove_reason_left_room", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var groupCommonNoRoomName: String { NSLocalizedString("bipe_group_common_no_room_name", tableName: "Bipe", bundle: .module, comment: "") }
 
@@ -3539,50 +3511,6 @@ public enum BipeStrings {
     public static func groupNotificationRoomInviteBodyWithSender(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_group_notification_room_invite_body_with_sender", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
-
-    public static var groupScreenDeclineAndBlockBlockUserOptionDescription: String { NSLocalizedString("bipe_group_screen_decline_and_block_block_user_option_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenDeclineAndBlockReportUserOptionDescription: String { NSLocalizedString("bipe_group_screen_decline_and_block_report_user_option_description", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenJoinRoomDeclineAndBlockAlertMessage(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_join_room_decline_and_block_alert_message", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenJoinRoomLoadingAlertMessage: String { NSLocalizedString("bipe_group_screen_join_room_loading_alert_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenJoinRoomLoadingAlertTitle: String { NSLocalizedString("bipe_group_screen_join_room_loading_alert_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenMediaBrowserDeleteConfirmationSubtitle: String { NSLocalizedString("bipe_group_screen_media_browser_delete_confirmation_subtitle", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenNotificationSettingsMentionsOnlyDisclaimer: String { NSLocalizedString("bipe_group_screen_notification_settings_mentions_only_disclaimer", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenReportRoomLeaveFailedAlertMessage: String { NSLocalizedString("bipe_group_screen_report_room_leave_failed_alert_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenReportRoomLeaveFailedAlertTitle: String { NSLocalizedString("bipe_group_screen_report_room_leave_failed_alert_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenReportRoomReasonFooter: String { NSLocalizedString("bipe_group_screen_report_room_reason_footer", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenReportRoomTitle: String { NSLocalizedString("bipe_group_screen_report_room_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomNotificationSettingsMentionsOnlyDisclaimer: String { NSLocalizedString("bipe_group_screen_room_notification_settings_mentions_only_disclaimer", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomNotificationSettingsRoomCustomSettingsTitle: String { NSLocalizedString("bipe_group_screen_room_notification_settings_room_custom_settings_title", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomPermalinkSameRoomAndroid: String { NSLocalizedString("bipe_group_screen_room_permalink_same_room_android", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomTimelineNoPermissionToPost: String { NSLocalizedString("bipe_group_screen_room_timeline_no_permission_to_post", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static func groupScreenRoomTimelineStateChanges(_ p1: String) -> String {
-        String(format: NSLocalizedString("bipe_group_screen_room_timeline_state_changes", tableName: "Bipe", bundle: .module, comment: ""), p1)
-    }
-
-    public static var groupScreenRoomTimelineTombstonedRoomAction: String { NSLocalizedString("bipe_group_screen_room_timeline_tombstoned_room_action", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomTimelineTombstonedRoomMessage: String { NSLocalizedString("bipe_group_screen_room_timeline_tombstoned_room_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomTimelineUpgradedRoomMessage: String { NSLocalizedString("bipe_group_screen_room_timeline_upgraded_room_message", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupScreenRoomlistTombstonedRoomDescription: String { NSLocalizedString("bipe_group_screen_roomlist_tombstoned_room_description", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static func groupStateEventRoomAvatarChanged(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_group_state_event_room_avatar_changed", tableName: "Bipe", bundle: .module, comment: ""), p1)
@@ -4203,6 +4131,8 @@ public enum BipeStrings {
     public static var appMediaSticker: String { NSLocalizedString("bipe_app_media_sticker", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var appMediaVoice: String { NSLocalizedString("bipe_app_media_voice", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var appMediaVoiceOnPhone: String { NSLocalizedString("bipe_app_media_voice_on_phone", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var appVoicePlay: String { NSLocalizedString("bipe_app_voice_play", tableName: "Bipe", bundle: .module, comment: "") }
 
@@ -5696,6 +5626,18 @@ public enum BipeStrings {
         String(format: NSLocalizedString("bipe_group_link_preview_count", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
 
+    public static var groupLinkCopy: String { NSLocalizedString("bipe_group_link_copy", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var groupLinkQr: String { NSLocalizedString("bipe_group_link_qr", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var groupLinkQrFooter: String { NSLocalizedString("bipe_group_link_qr_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func groupLinkFull(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_group_link_full", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var onboardingPasteLink: String { NSLocalizedString("bipe_onboarding_paste_link", tableName: "Bipe", bundle: .module, comment: "") }
+
     public static func feedPageTitle(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_feed_page_title", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
@@ -5711,6 +5653,28 @@ public enum BipeStrings {
     public static func feedNotify(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_feed_notify", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
+
+    public static var feedReport: String { NSLocalizedString("bipe_feed_report", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportTitle: String { NSLocalizedString("bipe_feed_report_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportScam: String { NSLocalizedString("bipe_feed_report_scam", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportIllegal: String { NSLocalizedString("bipe_feed_report_illegal", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportHate: String { NSLocalizedString("bipe_feed_report_hate", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportPrivacy: String { NSLocalizedString("bipe_feed_report_privacy", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportOther: String { NSLocalizedString("bipe_feed_report_other", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportSend: String { NSLocalizedString("bipe_feed_report_send", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportNote: String { NSLocalizedString("bipe_feed_report_note", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedReportDone: String { NSLocalizedString("bipe_feed_report_done", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var feedRules: String { NSLocalizedString("bipe_feed_rules", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var handleMoveAction: String { NSLocalizedString("bipe_handle_move_action", tableName: "Bipe", bundle: .module, comment: "") }
 
@@ -5864,6 +5828,10 @@ public enum BipeStrings {
 
     public static var webSignOutAll: String { NSLocalizedString("bipe_web_sign_out_all", tableName: "Bipe", bundle: .module, comment: "") }
 
+    public static func webSignedOutElsewhere(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_web_signed_out_elsewhere", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
     public static func appAssistantReads(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_app_assistant_reads", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
@@ -6013,4 +5981,240 @@ public enum BipeStrings {
     public static func govbrReasonWrongDocumentFile(_ p1: String) -> String {
         String(format: NSLocalizedString("bipe_govbr_reason_wrong_document_file", tableName: "Bipe", bundle: .module, comment: ""), p1)
     }
+
+    public static var windowsSignOutBody: String { NSLocalizedString("bipe_windows_sign_out_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var windowsSignOutHistory: String { NSLocalizedString("bipe_windows_sign_out_history", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingTitle: String { NSLocalizedString("bipe_desktop_pending_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingBody: String { NSLocalizedString("bipe_desktop_pending_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingSignOut: String { NSLocalizedString("bipe_desktop_pending_sign_out", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingForget: String { NSLocalizedString("bipe_desktop_pending_forget", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingForgetTitle: String { NSLocalizedString("bipe_desktop_pending_forget_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingForgetBody: String { NSLocalizedString("bipe_desktop_pending_forget_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingCleanup: String { NSLocalizedString("bipe_desktop_pending_cleanup", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingWorking: String { NSLocalizedString("bipe_desktop_pending_working", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingFailed: String { NSLocalizedString("bipe_desktop_pending_failed", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingDoneLocal: String { NSLocalizedString("bipe_desktop_pending_done_local", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopPendingDoneRemote: String { NSLocalizedString("bipe_desktop_pending_done_remote", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopDraftLoadError: String { NSLocalizedString("bipe_desktop_draft_load_error", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopDraftSaveError: String { NSLocalizedString("bipe_desktop_draft_save_error", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopDraftUnsupported: String { NSLocalizedString("bipe_desktop_draft_unsupported", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var desktopMediaShow: String { NSLocalizedString("bipe_desktop_media_show", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoTitle: String { NSLocalizedString("bipe_amigo_secreto_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoCreate: String { NSLocalizedString("bipe_amigo_secreto_create", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoName: String { NSLocalizedString("bipe_amigo_secreto_name", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func amigoSecretoNameDefault(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_name_default", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var amigoSecretoDate: String { NSLocalizedString("bipe_amigo_secreto_date", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoPriceLimit: String { NSLocalizedString("bipe_amigo_secreto_price_limit", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoPriceLimitNone: String { NSLocalizedString("bipe_amigo_secreto_price_limit_none", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoParticipants: String { NSLocalizedString("bipe_amigo_secreto_participants", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoAddInvitee: String { NSLocalizedString("bipe_amigo_secreto_add_invitee", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoInviteeName: String { NSLocalizedString("bipe_amigo_secreto_invitee_name", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoExclusions: String { NSLocalizedString("bipe_amigo_secreto_exclusions", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoExclusionsFooter: String { NSLocalizedString("bipe_amigo_secreto_exclusions_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoJoinedCount: String { NSLocalizedString("bipe_amigo_secreto_joined_count", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func amigoSecretoMissing(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_missing", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var amigoSecretoCall: String { NSLocalizedString("bipe_amigo_secreto_call", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func amigoSecretoCallMessage(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_call_message", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func amigoSecretoShareMessage(_ p1: String, _ p2: String, _ p3: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_share_message", tableName: "Bipe", bundle: .module, comment: ""), p1, p2, p3)
+    }
+
+    public static var amigoSecretoJoin: String { NSLocalizedString("bipe_amigo_secreto_join", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoClaimTitle: String { NSLocalizedString("bipe_amigo_secreto_claim_title", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoClaim: String { NSLocalizedString("bipe_amigo_secreto_claim", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoDraw: String { NSLocalizedString("bipe_amigo_secreto_draw", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoDrawWithJoined: String { NSLocalizedString("bipe_amigo_secreto_draw_with_joined", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoDrawWithJoinedBody: String { NSLocalizedString("bipe_amigo_secreto_draw_with_joined_body", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoRedraw: String { NSLocalizedString("bipe_amigo_secreto_redraw", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoRedrawn: String { NSLocalizedString("bipe_amigo_secreto_redrawn", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func amigoSecretoDrawnStatus(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_drawn_status", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var amigoSecretoYouDrew: String { NSLocalizedString("bipe_amigo_secreto_you_drew", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoSecretFooter: String { NSLocalizedString("bipe_amigo_secreto_secret_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoWishlist: String { NSLocalizedString("bipe_amigo_secreto_wishlist", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoWishlistFooter: String { NSLocalizedString("bipe_amigo_secreto_wishlist_footer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoWishAdd: String { NSLocalizedString("bipe_amigo_secreto_wish_add", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func amigoSecretoTheirWishlist(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_amigo_secreto_their_wishlist", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var amigoSecretoTheirWishlistEmpty: String { NSLocalizedString("bipe_amigo_secreto_their_wishlist_empty", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoCancel: String { NSLocalizedString("bipe_amigo_secreto_cancel", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoCancelled: String { NSLocalizedString("bipe_amigo_secreto_cancelled", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoErrorTooFew: String { NSLocalizedString("bipe_amigo_secreto_error_too_few", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoErrorTooMany: String { NSLocalizedString("bipe_amigo_secreto_error_too_many", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoErrorTooManyExclusions: String { NSLocalizedString("bipe_amigo_secreto_error_too_many_exclusions", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoErrorImpossible: String { NSLocalizedString("bipe_amigo_secreto_error_impossible", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var amigoSecretoErrorSend: String { NSLocalizedString("bipe_amigo_secreto_error_send", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesMenu: String { NSLocalizedString("bipe_games_menu", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesParOuImpar: String { NSLocalizedString("bipe_games_par_ou_impar", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesJokenpo: String { NSLocalizedString("bipe_games_jokenpo", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDice: String { NSLocalizedString("bipe_games_dice", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesSoccer: String { NSLocalizedString("bipe_games_soccer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesBasketball: String { NSLocalizedString("bipe_games_basketball", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDarts: String { NSLocalizedString("bipe_games_darts", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesPickOpponent: String { NSLocalizedString("bipe_games_pick_opponent", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesReason: String { NSLocalizedString("bipe_games_reason", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesReasonPlaceholder: String { NSLocalizedString("bipe_games_reason_placeholder", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func gamesChallenge(_ p1: String, _ p2: String, _ p3: String) -> String {
+        String(format: NSLocalizedString("bipe_games_challenge", tableName: "Bipe", bundle: .module, comment: ""), p1, p2, p3)
+    }
+
+    public static var gamesAccept: String { NSLocalizedString("bipe_games_accept", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDecline: String { NSLocalizedString("bipe_games_decline", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func gamesDeclined(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_games_declined", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var gamesExpired: String { NSLocalizedString("bipe_games_expired", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesPickSide: String { NSLocalizedString("bipe_games_pick_side", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesSidePar: String { NSLocalizedString("bipe_games_side_par", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesSideImpar: String { NSLocalizedString("bipe_games_side_impar", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesPickNumber: String { NSLocalizedString("bipe_games_pick_number", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesPickHand: String { NSLocalizedString("bipe_games_pick_hand", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesHandPedra: String { NSLocalizedString("bipe_games_hand_pedra", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesHandPapel: String { NSLocalizedString("bipe_games_hand_papel", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesHandTesoura: String { NSLocalizedString("bipe_games_hand_tesoura", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func gamesWaiting(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_games_waiting", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static func gamesChosen(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_games_chosen", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var gamesSum: String { NSLocalizedString("bipe_games_sum", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesResultPar: String { NSLocalizedString("bipe_games_result_par", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesResultImpar: String { NSLocalizedString("bipe_games_result_impar", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesYouWon: String { NSLocalizedString("bipe_games_you_won", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesYouLost: String { NSLocalizedString("bipe_games_you_lost", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func gamesWinner(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_games_winner", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var gamesDraw: String { NSLocalizedString("bipe_games_draw", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesPlayAgain: String { NSLocalizedString("bipe_games_play_again", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesRoll: String { NSLocalizedString("bipe_games_roll", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesRolling: String { NSLocalizedString("bipe_games_rolling", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDiceSides: String { NSLocalizedString("bipe_games_dice_sides", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDiceCount: String { NSLocalizedString("bipe_games_dice_count", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesDiceTotal: String { NSLocalizedString("bipe_games_dice_total", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesCoinHeads: String { NSLocalizedString("bipe_games_coin_heads", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesCoinTails: String { NSLocalizedString("bipe_games_coin_tails", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeGoal: String { NSLocalizedString("bipe_games_outcome_goal", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeScore: String { NSLocalizedString("bipe_games_outcome_score", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeMiss: String { NSLocalizedString("bipe_games_outcome_miss", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeOuter: String { NSLocalizedString("bipe_games_outcome_outer", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeInner: String { NSLocalizedString("bipe_games_outcome_inner", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesOutcomeBullseye: String { NSLocalizedString("bipe_games_outcome_bullseye", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static var gamesNotRevealed: String { NSLocalizedString("bipe_games_not_revealed", tableName: "Bipe", bundle: .module, comment: "") }
+
+    public static func gamesNotRevealedFooter(_ p1: String) -> String {
+        String(format: NSLocalizedString("bipe_games_not_revealed_footer", tableName: "Bipe", bundle: .module, comment: ""), p1)
+    }
+
+    public static var gamesVerifyFailed: String { NSLocalizedString("bipe_games_verify_failed", tableName: "Bipe", bundle: .module, comment: "") }
 }

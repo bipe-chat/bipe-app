@@ -7,20 +7,6 @@ import Phosphor
 import SwiftUI
 
 extension BipeCompanySealState {
-    /// The notice for a seal that is no longer valid, else `nil` (spec company-seal).
-    var notice: String? {
-        switch self {
-        case .revoked(.notActive), .revoked(.notFound): BipeStrings.badgeCompanyRevokedNotActive
-        case .revoked: BipeStrings.badgeCompanyRevoked
-        case .suspended: BipeStrings.badgeCompanySuspended
-        case .verified, .none: nil
-        }
-    }
-
-    var isVerified: Bool {
-        if case .verified = self { true } else { false }
-    }
-
     /// Spec company-seal cvmLines: the CVM line of a verified seal (ADR 0077), from the signed badge only.
     var cvm: BipeCvmLines.Result {
         if case .verified(let payload) = self { BipeCvmLines.lines(payload.cvm) } else { BipeCvmLines.lines(nil) }
@@ -65,6 +51,17 @@ struct CompanySealSheet: View {
                 }
                 if case .verified(let payload) = state {
                     Section {
+                        // A company proved by a scheme of any country (ADR 0272): the issuer and the country are named.
+                        if let scheme = payload.scheme {
+                            fact(BipeStrings.badgeCompanyLegalName, scheme.legalName ?? payload.name)
+                            if let orgId = scheme.orgId {
+                                fact(BipeStrings.badgeOrgId, orgId)
+                            }
+                            fact(BipeStrings.badgeSealCountry, scheme.countryName)
+                            if let issuer = payload.issuerName {
+                                fact(BipeStrings.badgeSealIssuer, issuer)
+                            }
+                        }
                         if let company = payload.company {
                             fact(BipeStrings.badgeCompanyLegalName, company.legalName)
                             if let tradeName = company.tradeName {
@@ -80,7 +77,11 @@ struct CompanySealSheet: View {
                         fact(BipeStrings.badgeCompanyValidUntil,
                              Date(timeIntervalSince1970: TimeInterval(payload.exp)).formatted(date: .long, time: .omitted))
                     } footer: {
-                        Text(BipeStrings.badgeCompanyBody)
+                        if let scheme = payload.scheme {
+                            Text(scheme.isForeign ? "\(BipeStrings.badgeOrgBody)\n\n\(BipeStrings.badgeForeignBody)" : BipeStrings.badgeOrgBody)
+                        } else {
+                            Text(BipeStrings.badgeCompanyBody)
+                        }
                     }
                 }
             }

@@ -2,7 +2,7 @@
 id: 2026-11-08-signup-look
 date: 2026-11-08
 kind: improved
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#1308]
 ---
 

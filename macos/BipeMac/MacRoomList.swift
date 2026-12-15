@@ -28,13 +28,42 @@ final class MacRoomList: ObservableObject {
     private(set) var subscriptions: BipeRoomSubscriptions?
     var onRows: (([MacRoomSummary]) -> Void)?
     private var known: [String: BipeRowActivity.Row] = [:]
+    /// The local timeline events of each row (spec chat-list, row text; shared with iOS).
+    private var rowActivity: RowActivityScanner?
+    /// Spec read-receipts (ADR 0222): the delivered acks of this account, sent and received while the list runs.
+    private var delivered: DeliveredAcks?
     private var pendingFavourite: [String: Bool] = [:]
     private var orderUnsaved = false
+    /// The drafts room (ADR 0210, ADR 0291): it holds drafts and device entries, never a chat.
+    private var hiddenRoomIDs: Set<String> = []
+    /// Spec dm-delete: markers this Mac wrote, until the SDK has the account data echo. The marker never moves back.
+    private var clearedHere: [String: UInt64] = [:]
 
-    func attach(client: Client, service: RoomListService, ownUserID: String) async throws {
+    /// Spec chat-archive (archive-sync): the archive markers of this account. A new message from someone else after
+    /// the archive brings the chat back, on every device, through the shared rule (BipeChatArchive.reconcile).
+    private(set) var archive: ChatArchiveModel?
+    private var archiveFailure: AnyCancellable?
+
+    /// `archiveDirectory`: the folder of the account's archive markers; nil keeps the archive without markers.
+    func attach(client: Client, service: RoomListService, ownUserID: String, archiveDirectory: URL? = nil) async throws {
         reset()
         self.client = client
         self.ownUserID = ownUserID
+        if let archiveDirectory {
+            let archive = ChatArchiveModel(client: client, userId: ownUserID, directory: archiveDirectory)
+            self.archive = archive
+            archiveFailure = archive.$failed.removeDuplicates().sink { [weak self] failed in
+                if failed { self?.actionFailed = true }
+            }
+        }
+        rowActivity = RowActivityScanner(client: client, preview: { event, _, isDm in
+            MacRoomSummary.rowPreview(event, isDm: isDm)
+        }) { [weak self] in self?.rebuild() }
+        let delivered = DeliveredAcks(client: client, ownUserId: ownUserID)
+        self.delivered = delivered
+        rowActivity?.onDmIncoming = { room, eventID, sender in
+            Task { await delivered.send(room: room, eventId: eventID, sender: sender) }
+        }
         let generation = generation
         subscriptions = BipeRoomSubscriptions { try await service.subscribeToRooms(roomIds: $0) }
         let list = try await service.allRooms()
@@ -52,8 +81,20 @@ final class MacRoomList: ObservableObject {
             tasks.append(Task { [weak self] in
                 for await updates in stream.updates {
                     guard let self, !Task.isCancelled, self.generation == generation else { return }
-                    for update in updates { self.rooms[index].apply(update.vectorDiff) }
-                    if index == 0 { self.loaded = true }
+                    for update in updates {
+                        // A room that moved or changed may have newer events than the ones read for its row.
+                        switch update {
+                        case .set(_, let room), .insert(_, let room), .pushFront(let room), .pushBack(let room):
+                            self.rowActivity?.invalidate(roomId: room.id())
+                        default: break
+                        }
+                        self.rooms[index].apply(update.vectorDiff)
+                    }
+                    if index == 0 {
+                        self.loaded = true
+                        // A first DM can come after attach: the ack receiver binds to it (no work while one runs).
+                        Task { await delivered.start() }
+                    }
                     self.rebuild()
                     if index == 1 {
                         self.orderReadTask?.cancel()
@@ -79,7 +120,11 @@ final class MacRoomList: ObservableObject {
         if let subscriptions { Task { await subscriptions.close() } }
         subscriptions = nil
         client = nil
-        rooms = [[], [], []]; rows = []; known = [:]; pendingFavourite = [:]
+        rowActivity = nil
+        if let delivered { Task { await delivered.stop() } }
+        delivered = nil
+        archive?.close(); archive = nil; archiveFailure = nil
+        rooms = [[], [], []]; rows = []; known = [:]; pendingFavourite = [:]; hiddenRoomIDs = []; clearedHere = [:]
         loaded = false; failed = false; actionFailed = false; busy = []
         favouritesOrder = []; orderUnsaved = false
         onRows?([])
@@ -125,9 +170,15 @@ final class MacRoomList: ObservableObject {
         } catch { actionFailed = true }
     }
 
-    /// Spec chat-row-actions archive. The SDK tag is the archive on every client.
+    /// Spec chat-row-actions archive. The SDK tag is the archive on every client; the shared archive model writes it
+    /// with the row's marker, so a later message from someone else brings the chat back.
     func setArchived(_ row: MacRoomSummary, value: Bool) async {
-        busy.insert(row.id); actionFailed = false
+        actionFailed = false
+        if let archive {
+            archive.set(row, archived: value)
+            return
+        }
+        busy.insert(row.id)
         defer { busy.remove(row.id) }
         do { try await row.room.setIsLowPriority(isLowPriority: value, tagOrder: nil) }
         catch { actionFailed = true }
@@ -170,11 +221,26 @@ final class MacRoomList: ObservableObject {
         await task.value
     }
 
+    /// Spec dm-delete: the DM leaves the list at once; a newer message brings it back.
+    func cleared(roomID: String, marker: UInt64) {
+        clearedHere[roomID] = max(clearedHere[roomID] ?? 0, marker)
+        rebuild()
+    }
+
+    /// Rebuilds the rows, for example after the news room mark changed.
+    func refresh() { rebuild() }
+
+    /// Leaves a room out of every list of this account.
+    func hide(roomID: String) {
+        guard hiddenRoomIDs.insert(roomID).inserted else { return }
+        rebuild()
+    }
+
     private func rebuild() {
         rebuildTask?.cancel()
         let generation = generation
         let ownUserID = ownUserID
-        var seen = Set<String>()
+        var seen = hiddenRoomIDs
         let combined = rooms.flatMap { $0 }.filter { seen.insert($0.id()).inserted }
         rebuildTask = Task { [weak self] in
             guard let self else { return }
@@ -182,15 +248,18 @@ final class MacRoomList: ObservableObject {
             for room in combined {
                 guard !Task.isCancelled, self.generation == generation else { return }
                 guard let info = try? await room.roomInfo(), info.membership == .joined, !info.isSpace else { continue }
-                let activity = MacRoomSummary.activity(await room.latestEvent(), isDm: info.isDm, known: self.known[room.id()])
+                let activity = MacRoomSummary.activity(await room.latestEvent(), isDm: info.isDm,
+                                                       localEvents: self.rowActivity?.localEvents(roomId: room.id()) ?? [],
+                                                       known: self.known[room.id()])
                 self.known[room.id()] = activity
                 if self.pendingFavourite[room.id()] == info.isFavourite { self.pendingFavourite[room.id()] = nil }
                 rows.append(MacRoomSummary(room: room, info: info, ownUserID: ownUserID,
                                            activity: activity, favourite: self.pendingFavourite[room.id()]))
             }
             guard !Task.isCancelled, self.generation == generation, let client = self.client else { return }
-            let visible = await MacDmSelection.visible(rows, client: client)
+            let visible = await MacDmSelection.visible(rows, client: client, clearedHere: self.clearedHere)
             guard !Task.isCancelled, self.generation == generation else { return }
+            self.archive?.reconcile(visible)
             self.rows = visible
             self.onRows?(visible)
             await self.subscriptions?.update(owner: "lists", roomIDs: combined.map { $0.id() })
@@ -201,11 +270,12 @@ final class MacRoomList: ObservableObject {
 /// SDK adapter for the generated ADR 0141 rule: one DM row per person, the newest room. Reads only local state.
 @MainActor
 enum MacDmSelection {
-    static func visible(_ rows: [MacRoomSummary], client: Client) async -> [MacRoomSummary] {
+    /// `clearedHere`: dm-delete markers written on this Mac that the SDK may not have yet.
+    static func visible(_ rows: [MacRoomSummary], client: Client, clearedHere: [String: UInt64] = [:]) async -> [MacRoomSummary] {
         let peers = Set(rows.filter(\.isDm).compactMap(\.avatar.userID))
         guard !peers.isEmpty else { return rows }
         do {
-            let selected = BipeDmSelection.newestRooms(try await candidates(peers: peers, client: client))
+            let selected = BipeDmSelection.newestRooms(try await candidates(peers: peers, client: client, clearedHere: clearedHere))
             return rows.filter { row in
                 guard row.isDm, let peer = row.avatar.userID else { return true }
                 return selected[peer] == row.id
@@ -224,8 +294,10 @@ enum MacDmSelection {
             ?? BipeDmSelection.newestRooms(candidates, includingCleared: true)[peer]
     }
 
-    private static func candidates(peers: Set<String>, client: Client) async throws -> [BipeDmCandidate] {
-        let cleared = ClearedChats(json: try await client.accountData(eventType: ClearedChats.eventType))
-        return try await NativeDm.candidates(peers: peers, client: client, cleared: cleared)
+    private static func candidates(peers: Set<String>, client: Client,
+                                   clearedHere: [String: UInt64] = [:]) async throws -> [BipeDmCandidate] {
+        var markers = ClearedChats(json: try await client.accountData(eventType: ClearedChats.eventType)).markers
+        for (room, marker) in clearedHere { markers[room] = max(markers[room] ?? 0, marker) }
+        return try await NativeDm.candidates(peers: peers, client: client, cleared: ClearedChats(markers: markers))
     }
 }

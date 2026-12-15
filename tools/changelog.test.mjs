@@ -2,13 +2,16 @@
 // Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
 // Copyright 2026 Bipe contributors
 
-// Tests for the changelog (changelog/README.md). Run: node --test tools/*.test.mjs
+// Tests for Bipe's changelog rules on top of the house tool (changelog/README.md). Run: node --test tools/*.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildFor, builds, changelogJson, checkUpdates, draftUpdate, missingUpdate, parseUpdate, updateProblems } from './changelog.mjs';
+import { buildFor, builds, changelogJson, checkUpdates, config, draftUpdate, versionNotes } from './changelog.mjs';
 import { REPO_ROOT } from './lib.mjs';
+import { missingUpdate, parseUpdate, updateProblems } from '../vendor/factory/changelog.mjs';
+
+const cfg = config();
 
 const good = `---
 id: 2026-11-02-pr360
@@ -25,12 +28,12 @@ test('a well-formed update has no problems', () => {
   const u = parseUpdate(good);
   assert.deepEqual(u.platforms, ['ios', 'android']);
   assert.equal(u.build, undefined);
-  assert.deepEqual(updateProblems('2026-11-02-pr360.md', u), []);
+  assert.deepEqual(updateProblems('2026-11-02-pr360.md', u, cfg), []);
 });
 
 test('a bad kind, platform or headline fails', () => {
   const u = parseUpdate(good.replace('fixed', 'tweaked').replace('ios, android', 'web').replace('**Send stays on screen.**', 'Send'));
-  assert.equal(updateProblems('2026-11-02-pr360.md', u).length, 3);
+  assert.equal(updateProblems('2026-11-02-pr360.md', u, cfg).length, 3);
 });
 
 test('builds: tags before version.json, the count after it', () => {
@@ -91,11 +94,11 @@ test('JSON splits the headline from the detail, newest build first', () => {
 
 test('a pull request that changes app code needs an update file', () => {
   const paths = ['ios/Bipe/Chat.swift', 'android/app/src/main/kotlin/A.kt'];
-  assert.match(missingUpdate({ title: 'Chat: scroll', paths, added: [] }), /ios and android/);
-  assert.equal(missingUpdate({ title: 'Chat: scroll', paths, added: ['changelog/updates/2026-11-02-pr380.md'] }), null);
-  assert.equal(missingUpdate({ title: 'Chat: scroll', body: 'Refactor.\n\nChangelog: none\n', paths, added: [] }), null);
-  assert.equal(missingUpdate({ title: 'Regenerate from bipe-shared#356', paths, added: [] }), null);
-  assert.equal(missingUpdate({ title: 'Docs', paths: ['docs/a.md', 'ios/BipeKit/Sources/BipeKit/Generated/A.swift'], added: [] }), null);
+  assert.match(missingUpdate({ title: 'Chat: scroll', paths, added: [] }, cfg), /ios, android/);
+  assert.equal(missingUpdate({ title: 'Chat: scroll', paths, added: ['changelog/updates/2026-11-02-pr380.md'] }, cfg), null);
+  assert.equal(missingUpdate({ title: 'Chat: scroll', body: 'Refactor.\n\nChangelog: none\n', paths, added: [] }, cfg), null);
+  assert.equal(missingUpdate({ title: 'Regenerate from bipe-shared#356', paths, added: [] }, cfg), null);
+  assert.equal(missingUpdate({ title: 'Docs', paths: ['docs/a.md', 'ios/BipeKit/Sources/BipeKit/Generated/A.swift'], added: [] }, cfg), null);
 });
 
 test('every update file in the repo is well formed', () => {
@@ -103,9 +106,30 @@ test('every update file in the repo is well formed', () => {
 });
 
 test('Mac changes use the same build history and require their own release note', () => {
-  const update = parseUpdate(good.replace('ios, android', 'macos'));
-  assert.deepEqual(updateProblems('2026-11-02-pr360.md', update), []);
-  assert.match(missingUpdate({ title: 'Mac: accounts', paths: ['macos/BipeMac/MacWorkspace.swift'], added: [] }), /macos/);
+  const update = parseUpdate(good.replace('ios, android', 'mac'));
+  assert.deepEqual(updateProblems('2026-11-02-pr360.md', update, cfg), []);
+  assert.equal(updateProblems('2026-11-02-pr360.md', parseUpdate(good.replace('ios, android', 'macos')), cfg).length, 1);
+  assert.match(missingUpdate({ title: 'Mac: accounts', paths: ['macos/BipeMac/MacWorkspace.swift'], added: [] }, cfg), /mac/);
   const draft = draftUpdate({ subject: 'Mac: add accounts (#487)', date: '2026-11-06', short: 'synthetic', paths: ['macos/BipeMac/MacWorkspace.swift'] });
-  assert.match(draft.text, /platforms: \[macos\]/);
+  assert.match(draft.text, /platforms: \[mac\]/);
+});
+
+test('only app files count: generated code, tests and build scripts need no update', () => {
+  assert.equal(missingUpdate({ paths: ['android/app/src/test/kotlin/ChatTest.kt', 'macos/Tests/A.swift'], added: [] }, cfg), null);
+  assert.equal(missingUpdate({ paths: ['android/app/build.gradle.kts', 'ios/project.yml'], added: [] }, cfg), null);
+  assert.match(missingUpdate({ paths: ['ios/Bipe/Resources/Localizable.xcstrings'], added: [] }, cfg), /ios/);
+  assert.match(missingUpdate({ paths: ['android/app/src/main/res/values/strings.xml'], added: [] }, cfg), /android/);
+});
+
+test('release notes come from the house tool by the version of each build', () => {
+  const u = (id, build, kind = 'new') => ({ ...parseUpdate(good.replace('pr360', id).replace('fixed', kind)), id: `2026-11-02-${id}`, build });
+  const list = [
+    { build: 10, version: '1.0.1', released: true },
+    { build: 11, version: '1.0.2', released: false },
+  ];
+  const updates = [u('a', 10), u('b', 11, 'fixed'), u('c', undefined)];
+  assert.match(versionNotes(updates, list, '1.0.1'), /### Added/);
+  assert.doesNotMatch(versionNotes(updates, list, '1.0.1'), /Fixed/);
+  assert.equal(versionNotes(updates, list, 'next', { plain: true }).split('\n').length, 2);
+  assert.equal(versionNotes(updates, list, '1.0.0'), '');
 });

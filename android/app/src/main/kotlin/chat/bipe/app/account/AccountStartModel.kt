@@ -6,6 +6,7 @@ package chat.bipe.app.account
 
 import android.content.Context
 import android.util.Log
+import chat.bipe.app.BuildConfig
 import chat.bipe.app.business.CompanyRole
 import chat.bipe.app.common.AppConfig
 import chat.bipe.app.settings.DeletionDates
@@ -14,6 +15,7 @@ import chat.bipe.app.common.InviterGreetings
 import chat.bipe.shared.onboarding.BipeBringPeopleMemory
 import chat.bipe.app.recovery.RecoveryTokenSyncs
 import chat.bipe.shared.account.BipeAccountVault
+import chat.bipe.shared.account.BipeDeviceKey
 import chat.bipe.shared.account.BipeRecoveryTokens
 import chat.bipe.app.notifications.WorkHoursSync
 import chat.bipe.shared.api.BipeApiClient
@@ -52,6 +54,7 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
 
     val api = BipeApiClient(AppConfig.API_BASE_URL)
     val vault = BipeAccountVault(context)
+    private val deviceKey = BipeDeviceKey(context)
 
     /** The recovery token in the synced store (Block Store in the Play build, ADR 0150). */
     val recoveryTokens = BipeRecoveryTokens(vault, RecoveryTokenSyncs.create(context), scope)
@@ -81,8 +84,25 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
     val session: AccountSession?
         get() = _sessions.value.firstOrNull { it.userId == _userId.value }
 
-    /** A bipe.chat/convite link the app was opened with, for onboarding-welcome (action openInviteLink). */
+    /** A bipe.chat/convite or /g/ link the app was opened with before the account was ready: onboarding-welcome
+     *  (action openInviteLink) reads it, or [routeHeldLink] once the phone is signed in. */
     var pendingInviteLink: android.net.Uri? = null
+
+    /**
+     * Spec group-link-open notes: a group link code that came with no account on the phone (a link, a paste or a scan)
+     * waits on disk until it is used, with no time limit of its own: the server decides whether the link still works.
+     * A closed app keeps it. Never logged.
+     */
+    private val groupHold = context.getSharedPreferences("bipe_group_link_hold", Context.MODE_PRIVATE)
+    private var heldGroupCode: String?
+        get() = groupHold.getString("code", null)
+        set(value) {
+            groupHold.edit().apply { if (value == null) remove("code") else putString("code", value) }.apply()
+        }
+
+    fun holdGroupCode(code: String) {
+        heldGroupCode = code
+    }
 
     /**
      * noAccount shows recovery-start instead of onboarding-welcome: after "Já tenho conta", for a recovery link, or while
@@ -96,8 +116,8 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
     val recoveryLink: StateFlow<android.net.Uri?> = _recoveryLink.asStateFlow()
 
     /**
-     * Spec soft-logout needsPin: the account whose token the server refused and that the hidden password cannot bring
-     * back. The app shows recovery-pin for it.
+     * Spec soft-logout needsPin: the account whose token the server refused. No phone signs in again by itself
+     * (ADR 0283 decision 5). The app shows recovery-pin for it.
      */
     private val _needsPin = MutableStateFlow<String?>(null)
     val needsPin: StateFlow<String?> = _needsPin.asStateFlow()
@@ -107,8 +127,7 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
     val notice: StateFlow<String?> = _notice.asStateFlow()
     fun noticeShown() { _notice.value = null }
 
-    private val signingInAgain = mutableSetOf<String>()
-    /** Accounts whose quiet sign-in failed for a reason other than a refused password. */
+    /** Accounts whose PIN prompt was put off (action later): the next foreground asks again. */
     private val pendingAuthErrors = mutableSetOf<String>()
 
     fun showRecovery(show: Boolean) {
@@ -151,6 +170,7 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
             _inviteTap.value = inviteCode
         } else {
             pendingInviteLink = uri
+            chat.bipe.shared.BipeInviteLink.groupCode(uri)?.let { heldGroupCode = it }
         }
     }
 
@@ -171,7 +191,8 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
 
     /**
      * Action start: open every account on this phone, from its saved session or else its device credential (the hidden
-     * password this phone keeps, or a dev test account in a debug build); with no account, finish a pending sign-up
+     * password that sign-up or a recovery just stored, before deviceKey deleted it (ADR 0283), or a dev test account in a
+     * debug build); with no account, finish a pending sign-up
      * (POST /v1/signup/resume, ADR 0094); else noAccount. Recovery is bipe-chat/bipe#556.
      */
     fun start() {
@@ -258,7 +279,7 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
 
     /** Action authError of spec soft-logout. Runs on the model's scope (main thread). */
     private suspend fun authError(session: AccountSession, isSoftLogout: Boolean) {
-        if (_sessions.value.none { it === session } || session.userId in signingInAgain) return
+        if (_sessions.value.none { it === session }) return
         val name = accountList.name(session.userId) ?: context.getString(chat.bipe.shared.R.string.bipe_tab_you)
         // Spec account-delete notes: the session ended after the due time of a deletion, so the server deleted the
         // account. Remove it from this phone like a sign-out and say so.
@@ -283,32 +304,9 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
             _notice.value = context.getString(chat.bipe.shared.R.string.bipe_soft_logout_removed, name)
             return
         }
-        signingInAgain += session.userId
-        try {
-            val password = vault.read().accounts[session.userId]?.password
-            if (password == null) {
-                askForPin(session)
-                return
-            }
-            Log.i(AccountStep.TAG, "soft-logout: signing in again")
-            session.pause()
-            try {
-                replace(session, AccountSession.signInAgain(context, session, password, sessionStore))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (AccountSession.isRefused(e)) {
-                    askForPin(session)
-                } else {
-                    // Offline or a local failure: keep everything and try again on the next foreground.
-                    Log.w(AccountStep.TAG, "soft-logout: sign-in failed, kept for later")
-                    pendingAuthErrors += session.userId
-                    session.syncService.start()
-                }
-            }
-        } finally {
-            signingInAgain -= session.userId
-        }
+        // ADR 0283 decision 5: a refused token means somebody ended the session. Never sign in again by itself, also
+        // when a hidden password from before ADR 0283 is still stored. A recovery is the only way to a new session.
+        askForPin(session)
     }
 
     /** Spec soft-logout needsPin. Only the refused saved session goes, so recovery-start offers the synced token. */
@@ -382,9 +380,10 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
         val app = context.applicationContext as BipeApplication
         app.notifications.detach(old.userId)
         watchAuthErrors(fresh)
+        registerDeviceKey(fresh)
         _sessions.value = _sessions.value.map { if (it === old) fresh else it }
+        app.push.add(fresh)
         if (_userId.value == fresh.userId) {
-            app.push.attach(fresh)
             chat.bipe.app.media.MediaPreviewSync.attach(context, fresh)
         }
     }
@@ -396,8 +395,6 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
         accountList.current = userId
         // Spec location-send notes, end: a switch to another account stops the live location shares.
         chat.bipe.app.location.LiveLocationCenter.accountChanged(userId)
-        // Spec push-registration: this phone's pusher follows the current account.
-        (context.applicationContext as BipeApplication).push.attach(session)
         // Spec timeline-media notes: show-media and invite photos follow the current account (MSC4278).
         chat.bipe.app.media.MediaPreviewSync.attach(context, session)
     }
@@ -416,8 +413,17 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
 
     /** signup-done finished: chat-list shows, with the inviter's chat open when there is one. */
     fun finishSignup(openRoomId: String?) {
+        val outcome = _signupOutcome.value
         initialRoomId = openRoomId
         _signupOutcome.value = null
+        // An invite link was used by the sign-up. A group link is done when its group opened (spec signup-done
+        // continue); otherwise group-link-open opens with it, so join runs again.
+        pendingInviteLink = pendingInviteLink?.takeIf { chat.bipe.shared.BipeInviteLink.groupCode(it) != null }
+        if (outcome?.groupRoomId != null && outcome.groupRoomId == openRoomId) {
+            pendingInviteLink = null
+            heldGroupCode = null
+        }
+        routeHeldLink()
     }
 
     /**
@@ -445,8 +451,9 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
             if (app.accountToOpen.value == current.userId) app.accountToOpen.value = null
             if (app.recoveryToCheck.value == current.userId) app.recoveryToCheck.value = null
             if (app.invitesToRefresh.value == current.userId) app.invitesToRefresh.value = null
-            // The pusher still goes before the SDK session ends.
-            if (_userId.value == current.userId) app.push.signOut()
+            // Spec push-registration signOut: this account's pusher goes before the SDK session ends; the other accounts
+            // keep theirs.
+            app.push.remove(current.userId)
             current.signOut(context, sessionStore, vault, alreadyLoggedOut)
             accountList.remove(current.userId)
             CompanyRole.remember(context, current.userId, null)
@@ -475,10 +482,12 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
         } catch (e: Exception) {
             Log.w(AccountStep.TAG, "earlier app's vault not imported now")
         }
-        val (saved, passwords) = AccountStep.run("read saved accounts") {
-            sessionStore.loadAll() to vault.read().accounts.filterValues { it.password != null }.mapValues { it.value.password!! }
-        }
-        val found = passwords.keys.toList() + saved.keys.sorted().filterNot(passwords::containsKey)
+        val (saved, stored) = AccountStep.run("read saved accounts") { sessionStore.loadAll() to vault.read().accounts }
+        // Since ADR 0283 a password is here only between a sign-up or recovery and its deviceKey run.
+        val passwords = stored.filterValues { it.password != null }.mapValues { it.value.password!! }
+        // Vault order first (the credential stored first is the oldest account), also for an entry whose password
+        // deviceKey deleted; then saved sessions the vault does not know.
+        val found = stored.keys.filter { it in passwords || it in saved } + saved.keys.sorted().filterNot(stored::containsKey)
         val accounts = accountList.merge(found)
 
         // The current account first, so the app shows it as soon as it runs; the others open after it.
@@ -513,10 +522,48 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
     private fun show(session: AccountSession) {
         add(session)
         _userId.value = session.userId
-        // Spec push-registration: keep this phone's pusher current.
-        (context.applicationContext as BipeApplication).push.attach(session)
         chat.bipe.app.media.MediaPreviewSync.attach(context, session)
         _phase.value = Phase.READY
+        routeHeldLink()
+    }
+
+    /**
+     * A link that came while the account still opened (a cold start from a tap in WhatsApp) waits in
+     * [pendingInviteLink]. Once the phone is signed in it goes where a link on a signed-in phone goes: a group link to
+     * group-link-open, an invite to invite-signed-in. Without this, only onboarding read it, and the tap was lost.
+     */
+    private fun routeHeldLink() {
+        // signup-done runs first; finishSignup routes what is left.
+        if (_signupOutcome.value != null) return
+        val uri = pendingInviteLink
+        val group = uri?.let { chat.bipe.shared.BipeInviteLink.groupCode(it) } ?: heldGroupCode
+        pendingInviteLink = null
+        heldGroupCode = null
+        if (group != null) {
+            chat.bipe.app.people.PeopleLinks.open(chat.bipe.app.people.PeopleRoute.GroupLinkOpen(group))
+            return
+        }
+        uri?.let { chat.bipe.shared.BipeInviteLink.code(it) }?.let { _inviteTap.value = it }
+    }
+
+    /**
+     * Spec account-start deviceKey (ADR 0283): makes the account's device key when missing and registers it. On success
+     * the stored hidden password goes; the account entry, its token and its place stay. 409 device_key_exists: no new
+     * key, the password goes too (spec: keep nothing else), links need a recovery. A failure tries again on the next launch or session. No UI.
+     */
+    private fun registerDeviceKey(session: AccountSession) {
+        scope.launch {
+            val deviceId = runCatching { session.client.deviceId() }.getOrNull() ?: return@launch
+            val result = deviceKey.register(api, session.userId, deviceId) { session.accessToken() }
+            when (result) {
+                BipeDeviceKey.Registration.REGISTERED -> Unit
+                BipeDeviceKey.Registration.EXISTS -> Log.w(AccountStep.TAG, "device key: this device has another key")
+                BipeDeviceKey.Registration.FAILED -> Log.i(AccountStep.TAG, "device key: not registered now")
+            }
+            if (result != BipeDeviceKey.Registration.FAILED) {
+                runCatching { vault.deletePassword(session.userId) }.onFailure { Log.w(AccountStep.TAG, "device key: password not deleted now") }
+            }
+        }
     }
 
     private fun add(session: AccountSession) {
@@ -525,6 +572,9 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
         (context.applicationContext as BipeApplication).interno.watch()
         val order = accountList.order
         watchAuthErrors(session)
+        registerDeviceKey(session)
+        // Spec push-registration sessionAdded: every account on the phone has its own pusher, open or not.
+        (context.applicationContext as BipeApplication).push.add(session)
         scope.launch { PhoneReport.report(context, session, api) }
         // Spec location-send notes, end: shares that a closed app left for this account stop now.
         scope.launch { chat.bipe.app.location.LiveLocationCenter.cleanUp(context, session) }
@@ -532,8 +582,8 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
     }
 
     /**
-     * Restores the account's saved session; when there is none, or it no longer works, signs in with the hidden
-     * password. `null` when neither works now.
+     * Restores the account's saved session; when there is none, signs in with the hidden password that sign-up or a
+     * recovery stored and deviceKey has not deleted yet (a crash between the two). `null` when neither works now.
      */
     private suspend fun open(userId: String, saved: Session?, password: String?): AccountSession? {
         if (saved != null) {
@@ -564,7 +614,8 @@ class AccountStartModel(private val context: Context, private val scope: Corouti
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(AccountStep.TAG, "sign-in failed: ${e.javaClass.simpleName}: ${e.message}")
+            // The SDK message can name the account or the server: debug builds only (bipe-chat/bipe#1122).
+            Log.w(AccountStep.TAG, "sign-in failed: ${e.javaClass.simpleName}" + if (BuildConfig.DEBUG) ": ${e.message}" else "")
             null
         }
     }

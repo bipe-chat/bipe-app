@@ -239,7 +239,7 @@ private fun RecoveryPinScreen(model: RecoveryFlowModel) {
         RecoveryFlowModel.PinPhase.NEW_PIN_CONFIRM -> null
         else -> model.softLogoutUserId?.let { userId ->
             val name = AccountList(LocalContext.current).name(userId) ?: stringResource(R.string.bipe_tab_you)
-            stringResource(R.string.bipe_soft_logout_body, name)
+            stringResource(R.string.bipe_pin_reason_soft_logout, name, BipeRegistries.PIN_LENGTH.toString())
         } ?: if (factor == RecoveryFlowModel.Factor.TOKEN) stringResource(R.string.bipe_recovery_token_found) else null
     }
     RecoveryStep(BipeScreen.RECOVERY_PIN, title, message, onBack = { model.back() }) {
@@ -248,7 +248,8 @@ private fun RecoveryPinScreen(model: RecoveryFlowModel) {
             return@RecoveryStep
         }
         val progress = stringResource(R.string.bipe_a11y_pin_progress, pin.length.toString(), BipeRegistries.PIN_LENGTH.toString())
-        PinHaptics(pin.length, error = error != null)
+        // The buzz follows the red text below: a wrong PIN, a mismatched repeat or a weak new PIN.
+        PinHaptics(pin.length, error = error != null || newPinMismatch || newPinProblem != null)
         // The system digit keyboard brings delete and paste. The field stays one dot wide; the dots show the count.
         BasicTextField(
             value = pin,
@@ -352,6 +353,7 @@ private fun RecoveryBetaScreen(model: RecoveryFlowModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         // Optional: with the account PIN the account moves to device-first after sign-in (bipe-chat/bipe#908).
+        PinHaptics(pin.length)
         OutlinedTextField(
             value = pin,
             onValueChange = model::editBetaPin,

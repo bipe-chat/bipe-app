@@ -60,6 +60,34 @@ final class TypingStream: TypingNotificationsListener {
     }
 }
 
+/// Client.ignoredUsers updates (spec block-person). The iOS PeopleService and the Mac use it.
+final class IgnoredUsersStream: IgnoredUsersListener {
+    let updates: AsyncStream<[String]>
+    private let continuation: AsyncStream<[String]>.Continuation
+
+    init() {
+        (updates, continuation) = AsyncStream.makeStream()
+    }
+
+    func call(ignoredUserIds: [String]) {
+        continuation.yield(ignoredUserIds)
+    }
+}
+
+/// Feeds the results of the SDK search service (spec chat-search) to an AsyncStream. iOS and the Mac use it.
+final class SearchResultsStream: SearchServiceResultsListener {
+    let updates: AsyncStream<[SearchServiceResultsUpdate]>
+    private let continuation: AsyncStream<[SearchServiceResultsUpdate]>.Continuation
+
+    init() {
+        (updates, continuation) = AsyncStream.makeStream()
+    }
+
+    func onUpdate(updates: [SearchServiceResultsUpdate]) {
+        continuation.yield(updates)
+    }
+}
+
 /// The operations of an SDK vector diff. Room list entries and timeline items use the same shape.
 enum VectorDiff<Element> {
     case append([Element])

@@ -1,0 +1,19 @@
+{
+  "platforms": ["ios", "android", "mac"],
+  "area": "none",
+  "version": "none",
+  "extraFields": ["build", "commit"],
+  "public": true,
+  "appPaths": {
+    "ios": ["ios/"],
+    "android": ["android/"],
+    "mac": ["macos/"]
+  },
+  "ignorePaths": [
+    "(^|/)(Generated|generated|test|tests|Tests|androidTest|UITests)/",
+    "^ios/(?!.*\\.(swift|xcstrings|strings|json|png|svg)$)",
+    "^android/(?!.*\\.(kt|xml|json|png|svg)$)",
+    "^macos/(?!.*\\.(swift|json|png|svg)$)"
+  ],
+  "skipTitle": "^(Regenerate|Generated|CI|AGENTS|Store captures|Store ID|Play listing|Tester builds|Licen[cs]e|similarity|deny-list|provenance|Revert|Move |Version from|Bipe Next's own version|Android API models|Android side-load|Android: package|Isolate |Keep the fork|Carry-over)\\b|compile error|\\backs before\\b"
+}

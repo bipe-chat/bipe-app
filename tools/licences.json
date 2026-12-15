@@ -34,9 +34,8 @@
       "ecosystem": "gradle",
       "licence": "Apache-2.0",
       "source": "https://github.com/matrix-org/matrix-rust-components-kotlin",
-      "checked": "2026-10-22",
-      "unverified": true,
-      "note": "unverified: matrix-org/matrix-rust-components-kotlin has no LICENSE file; its README and its published POM (scripts/publish-module.gradle) name Apache-2.0; generated from matrix-org/matrix-rust-sdk (Apache-2.0). Checked 2026-10-22."
+      "checked": "2026-12-09",
+      "note": "The repository has no LICENSE file. Its README says \"## License Apache-2.0\" (read 9 December 2026) and the code is generated from matrix-org/matrix-rust-sdk (Apache-2.0). The published POM has no <licenses> block."
     },
     "androidx.annotation:annotation": {
       "ecosystem": "gradle",
@@ -322,6 +321,13 @@
       "checked": "2026-11-06",
       "note": "macOS only; unmodified v1.8.0 C encoder; macos/QRCode/provenance.json records file hashes."
     },
+    "cargo:aho-corasick": {
+      "ecosystem": "cargo",
+      "licence": "MIT",
+      "source": "https://github.com/BurntSushi/aho-corasick",
+      "checked": "2026-11-10",
+      "note": "Unlicense OR MIT; MIT chosen."
+    },
     "cargo:anyhow": {
       "ecosystem": "cargo",
       "licence": "Apache-2.0",
@@ -586,6 +592,34 @@
       "checked": "2026-11-07",
       "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
     },
+    "cargo:regex": {
+      "ecosystem": "cargo",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/rust-lang/regex",
+      "checked": "2026-11-10",
+      "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
+    },
+    "cargo:regex-automata": {
+      "ecosystem": "cargo",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/rust-lang/regex",
+      "checked": "2026-11-10",
+      "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
+    },
+    "cargo:regex-syntax": {
+      "ecosystem": "cargo",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/rust-lang/regex",
+      "checked": "2026-11-10",
+      "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
+    },
+    "cargo:ruopus": {
+      "ecosystem": "cargo",
+      "licence": "MIT",
+      "source": "https://docs.rs/ruopus/0.1.2/ruopus/",
+      "checked": "2026-11-19",
+      "note": "Windows voice codec. The checksum-matched crate declares MIT. Uses the std-only feature with no transitive dependencies."
+    },
     "cargo:rustc_version": {
       "ecosystem": "cargo",
       "licence": "Apache-2.0",
@@ -698,6 +732,13 @@
       "checked": "2026-11-07",
       "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
     },
+    "cargo:tinyvec": {
+      "ecosystem": "cargo",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/Lokathor/tinyvec",
+      "checked": "2026-11-10",
+      "note": "Zlib OR Apache-2.0 OR MIT; Apache-2.0 chosen."
+    },
     "cargo:toml": {
       "ecosystem": "cargo",
       "licence": "Apache-2.0",
@@ -739,6 +780,13 @@
       "source": "https://github.com/dtolnay/unicode-ident",
       "checked": "2026-11-07",
       "note": "Licence text: (MIT OR Apache-2.0) AND Unicode-3.0. Unicode-3.0 is not in the allowed list. This crate is a dependency of syn, for proc macros at build time, and is not in the shipped library (core.yml, \"Shipped graph\"). bipe-chat/bipe#1172."
+    },
+    "cargo:unicode-normalization": {
+      "ecosystem": "cargo",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/unicode-rs/unicode-normalization",
+      "checked": "2026-11-10",
+      "note": "MIT OR Apache-2.0; Apache-2.0 chosen."
     },
     "cargo:uniffi": {
       "ecosystem": "cargo",
@@ -828,6 +876,46 @@
       "licence": "MIT",
       "source": "https://github.com/dtolnay/zmij",
       "checked": "2026-11-07"
+    },
+    "net.java.dev.jna:jna-platform": {
+      "ecosystem": "gradle",
+      "platforms": [
+        "windows"
+      ],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/java-native-access/jna/blob/5.18.1/LICENSE",
+      "checked": "2026-11-10",
+      "note": "Windows native adapter only. JNA platform shares the core library dual licence; Bipe chooses Apache-2.0."
+    },
+    "org.jetbrains.compose.desktop:desktop-jvm-windows-x64": {
+      "ecosystem": "gradle",
+      "platforms": [
+        "windows"
+      ],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/JetBrains/compose-multiplatform/blob/v1.9.3/LICENSE.txt",
+      "checked": "2026-11-10",
+      "note": "Windows desktop target only; source checkpoint, not native build validation."
+    },
+    "org.jetbrains.compose.material3:material3": {
+      "ecosystem": "gradle",
+      "platforms": [
+        "windows"
+      ],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/JetBrains/compose-multiplatform/blob/v1.9.3/LICENSE.txt",
+      "checked": "2026-11-10",
+      "note": "Windows desktop target only; source checkpoint, not native build validation."
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-swing": {
+      "ecosystem": "gradle",
+      "platforms": [
+        "windows"
+      ],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/LICENSE.txt",
+      "checked": "2026-11-10",
+      "note": "Windows desktop target only; source checkpoint, not native build validation."
     }
   }
 }

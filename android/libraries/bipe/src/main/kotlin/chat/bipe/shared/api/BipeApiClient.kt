@@ -192,6 +192,42 @@ class BipeApiClient(baseUrl: String) {
         )
 
     /**
+     * `POST /v1/me/device-key` (ADR 0283): this phone's device key for the device of the token. 204; 409
+     * `device_key_exists` when the device already has another key.
+     */
+    suspend fun registerDeviceKey(publicKey: String, accessToken: String) {
+        send<Unit>(
+            "POST",
+            listOf("v1", "me", "device-key"),
+            body = encode(BipeDeviceKeyRequest.serializer(), BipeDeviceKeyRequest(publicKey)),
+            accessToken = accessToken,
+            response = null,
+        )
+    }
+
+    /** `POST /v1/me/password-once/challenge` (ADR 0283). Valid 5 minutes, single use. No body. */
+    suspend fun passwordOnceChallenge(accessToken: String): String =
+        send(
+            "POST",
+            listOf("v1", "me", "password-once", "challenge"),
+            accessToken = accessToken,
+            response = BipeAttestChallengeResponse.serializer(),
+        ).challenge
+
+    /**
+     * `POST /v1/me/password-once` (ADR 0283): a new hidden password, returned once. The caller keeps it in memory only.
+     * Never logged.
+     */
+    suspend fun passwordOnce(deviceId: String, challenge: String, signature: String, accessToken: String): String =
+        send(
+            "POST",
+            listOf("v1", "me", "password-once"),
+            body = encode(BipePasswordOnceRequest.serializer(), BipePasswordOnceRequest(deviceId, challenge, signature)),
+            accessToken = accessToken,
+            response = BipePasswordOnceResponse.serializer(),
+        ).password
+
+    /**
      * `POST /v1/me/approval-nudge` (bipe-chat/bipe#628): a push to the other devices of the account while this device
      * waits for approval. The server takes the device from the token.
      */
@@ -293,6 +329,18 @@ class BipeApiClient(baseUrl: String) {
     )
 
     /** `POST /v1/recovery/{id}/claim`. No auth. Polls a recovery; the credentials come once when the delay has ended. */
+    /**
+     * `POST /v1/me/pin/reset` (ADR 0283 rule 13). The app ran the biometric owner check first. The new PIN takes effect
+     * when this phone claims the reset after `readyAt` ([claimRecovery]). 409 `pin_reset_pending` when one waits.
+     */
+    suspend fun startPinReset(newPin: String, accessToken: String): BipeRecoveryStarted = send(
+        "POST",
+        listOf("v1", "me", "pin", "reset"),
+        body = encode(BipePinResetRequest.serializer(), BipePinResetRequest(newPin)),
+        accessToken = accessToken,
+        response = BipeRecoveryStarted.serializer(),
+    )
+
     suspend fun claimRecovery(id: String, claimSecret: String): BipeRecoveryClaim = send(
         "POST",
         listOf("v1", "recovery", id, "claim"),
@@ -328,6 +376,8 @@ class BipeApiClient(baseUrl: String) {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("Accept", "application/json")
+            // ADR 0298: the app's screen language; bipe-api sends news and other server text in it.
+            connection.setRequestProperty("Accept-Language", appLanguage())
             accessToken?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             serverName?.let { connection.setRequestProperty("X-Matrix-Server-Name", it) }
             if (body != null) {
@@ -373,6 +423,12 @@ class BipeApiClient(baseUrl: String) {
             ignoreUnknownKeys = true
             explicitNulls = false
         }
+
+        /**
+         * The language the app's screens show: English strings for an English locale, else the pt-BR default. Sent as
+         * Accept-Language (ADR 0298).
+         */
+        fun appLanguage(): String = if (Locale.getDefault().language == "en") "en" else "pt-BR"
 
         /** The `lang` for e-mails Bipe sends: English for an English device, else Portuguese. Same rule as iOS. */
         fun emailLanguage(): String = if (Locale.getDefault().language == "en") "en" else "pt"
@@ -451,6 +507,18 @@ enum class BipeApiErrorCode(val id: String) {
     /** HTTP 409: an account deletion already waits (ADR 0140). */
     DELETION_PENDING("deletion_pending"),
 
+    /** 409. A PIN reset already waits on the account (POST /v1/me/pin/reset, ADR 0283 rule 13). */
+    PIN_RESET_PENDING("pin_reset_pending"),
+
+    /** 409. This device already registered another device key (POST /v1/me/device-key, ADR 0283). */
+    DEVICE_KEY_EXISTS("device_key_exists"),
+
+    /** 409. This device has no device key (POST /v1/me/password-once, ADR 0283). The phone recovers. */
+    DEVICE_KEY_MISSING("device_key_missing"),
+
+    /** 409. A beta account keeps its own password (POST /v1/me/password-once, ADR 0283 decision 9). */
+    DEVICE_FIRST_REQUIRED("device_first_required"),
+
     /** A JPEG the server cannot take (profile or catalogue photo). */
     PHOTO_INVALID("photo_invalid"),
 
@@ -496,6 +564,7 @@ enum class BipeApiErrorCode(val id: String) {
 
     /** 409. The groups service account is not in the group or may not invite (ADR 0184). */
     GROUP_LINK_NO_ACCESS("group_link_no_access"),
+    GROUP_FULL("group_full"),
 
     /** 403. A device of a work account that is not the owner's (ADR 0251). */
     OWNER_ONLY("owner_only"),
@@ -517,6 +586,9 @@ enum class BipeApiErrorCode(val id: String) {
 
     /** 409. The work account already has a Geral room (ADR 0284). The app leaves its own room and joins that one. */
     GERAL_EXISTS("geral_exists"),
+
+    /** 409. Another device of the person stored a member recovery key first (bipe#1471). The app reads the session again. */
+    RECOVERY_CHANGED("recovery_changed"),
     ;
 
     companion object {
@@ -564,8 +636,10 @@ sealed class BipeApiException(cause: Throwable? = null) : Exception(cause) {
             BipeApiErrorCode.PIN_WRONG -> context.getString(R.string.bipe_pin_wrong, (triesLeft ?: 0).toString())
             BipeApiErrorCode.PIN_BLOCKED -> context.getString(R.string.bipe_pin_blocked_body, BipeRegistries.PIN_MAX_WRONG_TRIES.toString())
             BipeApiErrorCode.PIN_NOT_SET -> context.getString(R.string.bipe_deletion_pin_not_set)
-            BipeApiErrorCode.ALREADY_DEVICE_FIRST -> context.getString(R.string.bipe_error_generic)
+            BipeApiErrorCode.ALREADY_DEVICE_FIRST, BipeApiErrorCode.DEVICE_KEY_EXISTS, BipeApiErrorCode.DEVICE_KEY_MISSING,
+            BipeApiErrorCode.DEVICE_FIRST_REQUIRED -> context.getString(R.string.bipe_error_generic)
             BipeApiErrorCode.DELETION_PENDING -> context.getString(R.string.bipe_deletion_error)
+            BipeApiErrorCode.PIN_RESET_PENDING -> context.getString(R.string.bipe_pin_reset_pending)
             BipeApiErrorCode.RECOVERY_INVALID -> context.getString(R.string.bipe_error_recovery_invalid)
             BipeApiErrorCode.EMAIL_UNAVAILABLE -> context.getString(R.string.bipe_error_email_unavailable)
             BipeApiErrorCode.TERMS_REQUIRED -> context.getString(R.string.bipe_signup_terms_required)
@@ -602,11 +676,12 @@ sealed class BipeApiException(cause: Throwable? = null) : Exception(cause) {
             BipeApiErrorCode.KEEP_LIMIT ->
                 context.getString(R.string.bipe_voice_keep_limit, BipeRegistries.VOICE_MEDIA_MAX_KEPT_PER_ACCOUNT.toString())
             BipeApiErrorCode.GROUP_LINK_NO_ACCESS -> context.getString(R.string.bipe_group_link_error_access)
+            BipeApiErrorCode.GROUP_FULL -> context.getString(R.string.bipe_group_link_full, BipeRegistries.GROUP_MAX_MEMBERS.toString())
             BipeApiErrorCode.OWNER_ONLY -> context.getString(R.string.bipe_team_owner_only)
             BipeApiErrorCode.SEAT_LIMIT, BipeApiErrorCode.SEAT_WINDOW_OPEN -> context.getString(R.string.bipe_team_error)
             BipeApiErrorCode.SEAT_WINDOW_CLOSED -> context.getString(R.string.bipe_team_add_expired)
             BipeApiErrorCode.CHAT_TAKEN, BipeApiErrorCode.SEAT_REQUIRED -> context.getString(R.string.bipe_chat_assign_error)
-            BipeApiErrorCode.GERAL_EXISTS -> context.getString(R.string.bipe_interno_error)
+            BipeApiErrorCode.GERAL_EXISTS, BipeApiErrorCode.RECOVERY_CHANGED -> context.getString(R.string.bipe_interno_error)
             BipeApiErrorCode.BAD_REQUEST, BipeApiErrorCode.NOT_FOUND, BipeApiErrorCode.INTERNAL, BipeApiErrorCode.PHOTO_INVALID,
             BipeApiErrorCode.PASSWORD_WEAK, BipeApiErrorCode.SUPPORT_UNAVAILABLE ->
                 context.getString(R.string.bipe_error_generic)

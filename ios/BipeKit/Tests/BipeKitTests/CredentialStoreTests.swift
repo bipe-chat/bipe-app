@@ -34,6 +34,29 @@ struct CredentialStoreTests {
         #expect(subject.password(for: other)?.secret == "other fixture")
     }
 
+    /// ADR 0283: after the device key is registered the secret goes and the account record stays, with its date.
+    @Test func forgetPasswordKeepsTheAccountRecord() {
+        let fake = FakeCredentialKeychain()
+        fake.seed(group: own, service: password, account: user, value: "own fixture", at: 1)
+        fake.seed(group: legacy, service: password, account: other, value: "other fixture", at: 2)
+        let subject = store(fake)
+        #expect(subject.forgetPassword(for: user))
+        #expect(subject.forgetPassword(for: other))
+        #expect(subject.password(for: user) == nil)
+        #expect(subject.password(for: other) == nil)
+        #expect(subject.password() == nil)
+        let discovered = subject.passwordsWithCreationDates()
+        #expect(Set(discovered.map(\.item.userID)) == [user, other])
+        #expect(discovered.allSatisfy { $0.item.secret.isEmpty })
+        #expect(discovered.first { $0.item.userID == user }?.created == Date(timeIntervalSince1970: 1))
+        #expect(fake.value(legacy, password, other) == "other fixture")
+        #expect(fake.mutations.allSatisfy { $0[kSecAttrAccessGroup as String] as? String == own })
+        // Nothing stored: no record is made, so a signed-out account never comes back.
+        subject.deletePassword(for: user)
+        #expect(subject.forgetPassword(for: user))
+        #expect(!subject.passwordsWithCreationDates().contains { $0.item.userID == user })
+    }
+
     @Test func replacementUpdatesOnlyOwnItemsAndKeepsProtection() {
         let fake = FakeCredentialKeychain()
         fake.seed(group: own, service: password, account: user, value: "old fixture")
@@ -130,7 +153,7 @@ struct CredentialStoreTests {
     }
 
     @Test func missingOrUnexpandedOwnGroupCannotMutateAnything() {
-        for group in [nil, "", "$(AppIdentifierPrefix)chat.bipe.app.next"] as [String?] {
+        for group in [nil, "", "$(AppIdentifierPrefix)chat.bipe.app"] as [String?] {
             let fake = FakeCredentialKeychain()
             fake.seed(group: legacy, service: password, account: user, value: "legacy fixture")
             let subject = store(fake, group: group)
@@ -233,6 +256,18 @@ struct KeychainMoveTests {
         #expect(fake.deletes.isEmpty)
     }
 
+    @Test func aLockedPhoneIsNotDoneAndTheNextUnlockedLaunchCopies() {
+        let fake = FakeCredentialKeychain()
+        fake.seed(group: team, service: password, account: user, value: "team fixture")
+        fake.readStatus = errSecInteractionNotAllowed
+        #expect(move(fake).run() == BipeKeychainMove.Result(done: false, copied: 0))
+        #expect(fake.mutations.isEmpty)
+        fake.readStatus = nil
+        #expect(!move(fake).isDone)
+        #expect(move(fake).run() == BipeKeychainMove.Result(done: true, copied: 1))
+        #expect(fake.value(appGroup, password, user) == "team fixture")
+    }
+
     @Test func noTargetGroupMovesNothing() {
         for group in [nil, "", "$(BIPE_APP_GROUP)"] as [String?] {
             let fake = FakeCredentialKeychain()
@@ -251,6 +286,8 @@ private final class FakeCredentialKeychain: CredentialKeychain, @unchecked Senda
     var deletes: [[String: Any]] = []
     var addStatus: OSStatus = errSecSuccess
     var updateStatus: OSStatus? = nil
+    /// When set, every read fails with this status (a locked phone: errSecInteractionNotAllowed).
+    var readStatus: OSStatus? = nil
 
     func seed(group: String, service: String, account: String, value: String, at: TimeInterval = 1, synchronizable: Bool = false) {
         items.append([kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
@@ -273,6 +310,7 @@ private final class FakeCredentialKeychain: CredentialKeychain, @unchecked Senda
         return true
     }
     func copyMatching(_ query: [String: Any]) -> (OSStatus, AnyObject?) {
+        if let readStatus { return (readStatus, nil) }
         let found = items.filter { matches($0, query) }
         return found.isEmpty ? (errSecItemNotFound, nil) : (errSecSuccess, found as AnyObject)
     }

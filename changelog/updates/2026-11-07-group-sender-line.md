@@ -2,7 +2,7 @@
 id: 2026-11-07-group-sender-line
 date: 2026-11-07
 kind: improved
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#825, bipe#733, bipe#596]
 ---
 

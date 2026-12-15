@@ -142,6 +142,18 @@ final class MacMedia: ObservableObject {
         Task { try? await client.setMediaPreviewDisplayPolicy(policy: value) }
     }
 
+    /// Spec chat-requests hidePhotos, the privacy row privacy.requestPhotos: stored in the account (MSC4278
+    /// invite_avatars), so every device follows it. A failed write puts the switch back.
+    func setHideInvitePhotos(_ hide: Bool) {
+        let before = showsInvitePhotos
+        showsInvitePhotos = !hide
+        guard let client else { return }
+        Task {
+            do { try await client.setInviteAvatarsDisplayPolicy(policy: hide ? .off : .on) }
+            catch { showsInvitePhotos = before }
+        }
+    }
+
     func maxUploadSize() async -> UInt64? { try? await client?.getMaxMediaUploadSize() }
 
     func avatar(url: String?, userID: String?, size: Int) async -> NSImage? {
@@ -298,16 +310,22 @@ private final class MacMediaPreviewStream: MediaPreviewConfigListener {
 
 extension MacMedia {
     func download(_ file: MacFile) async throws -> MacDownloadedFile {
+        try await download(source: file.content.source, filename: file.name.filename,
+                           mimeType: file.content.info?.mimetype ?? "application/octet-stream")
+    }
+
+    /// An uncached SDK-decrypted file lease and a quarantined copy named `filename`, in a private folder of its own.
+    func download(source mediaSource: MediaSource, filename: String, mimeType: String) async throws -> MacDownloadedFile {
         guard let client = client else { throw CancellationError() }
         let generation = self.generation
         let folder = try MacTransferFiles.folder()
         do {
-            let handle = try await client.getMediaFile(mediaSource: file.content.source, filename: file.name.filename,
-                mimeType: file.content.info?.mimetype ?? "application/octet-stream", useCache: false, tempDir: folder.path)
+            let handle = try await client.getMediaFile(mediaSource: mediaSource, filename: filename,
+                mimeType: mimeType, useCache: false, tempDir: folder.path)
             try Task.checkCancellation()
             guard self.generation == generation else { throw CancellationError() }
             let source = URL(fileURLWithPath: try handle.path())
-            let safe = folder.appendingPathComponent(file.name.filename)
+            let safe = folder.appendingPathComponent(filename)
             if source != safe { try FileManager.default.copyItem(at: source, to: safe) }
             try MacSavedImage.quarantine(safe)
             return MacDownloadedFile(folder: folder, file: safe, handle: handle)

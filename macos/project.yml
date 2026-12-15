@@ -32,10 +32,26 @@ targets:
       - path: QRCode/qrcodegen.c
       - path: QRCode/Nayuki-LICENSE.txt
         buildPhase: resources
+      - path: ../ios/Bipe/Groups/RoomLinkOpenModel.swift
       - path: ../ios/Bipe/ChatList/NativeDm.swift
+      - path: ../ios/Bipe/ChatList/ChatArchiveModel.swift
+      - path: ../ios/Bipe/Groups/DmClear.swift
+      - path: ../ios/Bipe/People/PersonTrust.swift
+      - path: ../ios/Bipe/People/Person.swift
+      - path: ../ios/Bipe/Groups/GroupPeople.swift
+      - path: ../ios/Bipe/Groups/GroupMembersModel.swift
+      - path: ../ios/Bipe/Groups/GroupLeaveModel.swift
+      - path: ../ios/Bipe/ChatList/RowActivityScanner.swift
+      - path: ../ios/Bipe/ChatList/RecentSearches.swift
       - path: ../ios/Bipe/Encryption/UtdCounter.swift
       - path: ../ios/Bipe/Notifications/NotificationRules.swift
+      - path: ../ios/Bipe/Notifications/NewsRoomCleanup.swift
       - path: ../ios/Bipe/Common/Listeners.swift
+      - path: ../ios/Bipe/Settings/OwnerCheck.swift
+      - path: ../ios/Bipe/Settings/PinSetupModel.swift
+      - path: ../ios/Bipe/Common/AppConfig.swift
+      - path: ../ios/Bipe/Calls/CallWidget.swift
+      - path: ../ios/Bipe/Timeline/DeliveredAcks.swift
       - path: ../ios/Bipe/Common/ButtonSize.swift
       - path: ../ios/Bipe/Common/Contrast.swift
       - path: ../ios/Bipe/Common/ComposerChrome.swift
@@ -50,8 +66,13 @@ targets:
       - path: ../ios/Bipe/Timeline/StateLines.swift
       - path: ../ios/Bipe/Timeline/TimelinePill.swift
       - path: ../ios/Bipe/Timeline/TimelineDetails.swift
+      - path: ../ios/Bipe/Timeline/TimestampToEvent.swift
+      - path: ../ios/Bipe/Timeline/IdentityChangeModel.swift
       - path: ../ios/Bipe/Media/Blurhash.swift
       - path: ../ios/Bipe/Media/MediaFormat.swift
+      - path: ../ios/Bipe/Media/OggOpusDecoder.swift
+      - path: ../ios/Bipe/Media/VoicePlaybackSpeed.swift
+      - path: ../ios/Bipe/Media/VoiceTimePitchPlayer.swift
       - path: ../ios/Bipe/Media/Upload/VideoPreparation.swift
       - path: ../ios/BipeKit/Sources/BipeKit/Generated/AppIcons.xcassets
       - path: ../ios/Phosphor/Sources/Phosphor/Resources/Phosphor.xcassets
@@ -68,6 +89,10 @@ targets:
         CFBundleLocalizations: [pt-BR, en]
         LSApplicationCategoryType: public.app-category.social-networking
         NSHumanReadableCopyright: Copyright 2026 Bipe contributors
+        # Spec room-link-open: matrix: links from other apps open in Bipe.
+        CFBundleURLTypes:
+          - CFBundleURLName: chat.bipe.matrix
+            CFBundleURLSchemes: [matrix]
     settings:
       base:
         PRODUCT_NAME: Bipe

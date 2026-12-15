@@ -15,6 +15,8 @@ struct PinPadView: View {
     var isBusy = false
     /// Shows the biometrics key; nil hides it.
     var onBiometrics: (() -> Void)?
+    /// Shows "Esqueci minha senha" under the keys (ADR 0283 rule 12); nil hides it.
+    var onForgot: (() -> Void)?
     let onDigit: (String) -> Void
     let onDelete: () -> Void
 
@@ -74,6 +76,16 @@ struct PinPadView: View {
             .frame(minHeight: 40)
             Spacer(minLength: 8)
             keys(size: keySize)
+            if let onForgot {
+                Button {
+                    onForgot()
+                } label: {
+                    Text(BipeStrings.pinForgot)
+                        .font(.body)
+                        .foregroundStyle(BipeColor.accentInk)
+                }
+                .disabled(isBusy)
+            }
         }
     }
 
@@ -126,69 +138,5 @@ struct PinPadView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-}
-
-/// The create and confirm steps of signup-pin, shared by app-lock (turnOn) and pin-change.
-@MainActor
-final class PinSetupModel: ObservableObject {
-    enum Step {
-        case create
-        case confirm
-    }
-
-    @Published private(set) var step: Step = .create
-    @Published private(set) var pin = ""
-    @Published var problem: String?
-    private var first = ""
-
-    /// Calls `done` with the PIN when the confirm step matches.
-    func type(_ digit: String, done: (String) -> Void) {
-        guard pin.count < BipeRegistries.pinLength else { return }
-        if pin.isEmpty { problem = nil }
-        pin += digit
-        guard pin.count == BipeRegistries.pinLength else { return }
-        switch step {
-        case .create:
-            if let weak = BipePIN.problem(for: pin) {
-                problem = weak.localizedMessage
-                BipeHaptics.play(.error)
-                pin = ""
-            } else {
-                first = pin
-                pin = ""
-                step = .confirm
-            }
-        case .confirm:
-            if pin == first {
-                let confirmed = pin
-                pin = ""
-                done(confirmed)
-            } else {
-                problem = BipeStrings.pinMismatch
-                BipeHaptics.play(.error)
-                reset()
-            }
-        }
-    }
-
-    func delete() {
-        if !pin.isEmpty { pin.removeLast() }
-    }
-
-    /// Back to create, for example after the server said pin_weak.
-    func reset(problem: String? = nil) {
-        if let problem { self.problem = problem }
-        first = ""
-        pin = ""
-        step = .create
-    }
-
-    var title: String {
-        step == .create ? BipeStrings.pinCreateTitle : BipeStrings.pinConfirmTitle
-    }
-
-    var message: String {
-        step == .create ? BipeStrings.pinCreateBody(String(BipeRegistries.pinLength)) : BipeStrings.pinNeverAsked
     }
 }

@@ -8,7 +8,7 @@ import Foundation
 import MatrixRustSDK
 
 /// Type ChatSummary of spec chat-list.
-struct ChatSummary: Identifiable, Equatable {
+struct ChatSummary: Identifiable, Equatable, ArchivableChat {
     var roomId: String
     var name: String
     var avatarUrl: String?
@@ -108,7 +108,7 @@ final class ChatListModel: ObservableObject {
 
     init(session: AccountSession) {
         self.session = session
-        archive = ChatArchiveModel(session: session)
+        archive = ChatArchiveModel(client: session.client, userId: session.userId)
         media = MediaLoader(client: session.client)
         notes = NotesRoom(session: session)
         delivered = DeliveredAcks(client: session.client, ownUserId: session.userId)
@@ -123,7 +123,11 @@ final class ChatListModel: ObservableObject {
         workNotesChanges = WorkNotesStore.shared.$revision.dropFirst().sink { [weak self] _ in
             self?.refreshSummaries()
         }
-        rowActivity = RowActivityScanner(client: session.client, ownUserId: session.userId) { [weak self] in self?.refreshSummaries() }
+        let ownUserId = session.userId
+        rowActivity = RowActivityScanner(client: session.client, preview: { event, roomId, isDm in
+            Self.rowPreview(of: event.content, isOwn: event.isOwn, senderName: event.senderProfile.displayName(or: event.sender),
+                            roomId: roomId, isDm: isDm, ownUserId: ownUserId)
+        }) { [weak self] in self?.refreshSummaries() }
         rowActivity?.onDmIncoming = { [delivered] room, eventId, sender in
             Task { await delivered.send(room: room, eventId: eventId, sender: sender) }
         }

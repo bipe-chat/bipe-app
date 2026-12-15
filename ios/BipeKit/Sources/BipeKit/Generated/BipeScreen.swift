@@ -16,6 +16,9 @@ public enum BipeScreen: String, CaseIterable, Sendable {
     /// New account (flow home). Spec: bipe-shared/product/screens/account-new.json
     case accountNew = "account-new"
 
+    /// Bipe PIN check (flow settings). Spec: bipe-shared/product/screens/account-pin-check.json
+    case accountPinCheck = "account-pin-check"
+
     /// Account start (flow launch). Spec: bipe-shared/product/screens/account-start.json
     case accountStart = "account-start"
 
@@ -45,6 +48,12 @@ public enum BipeScreen: String, CaseIterable, Sendable {
 
     /// Set up the agenda (flow business). Spec: bipe-shared/product/screens/agenda-setup.json
     case agendaSetup = "agenda-setup"
+
+    /// Amigo secreto card (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-card.json
+    case amigoSecretoCard = "amigo-secreto-card"
+
+    /// Set up an amigo secreto (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-setup.json
+    case amigoSecretoSetup = "amigo-secreto-setup"
 
     /// App colours (flow settings). Spec: bipe-shared/product/screens/app-colors.json
     case appColors = "app-colors"
@@ -175,6 +184,12 @@ public enum BipeScreen: String, CaseIterable, Sendable {
     /// Account deletion asked on another device (flow settings). Spec: bipe-shared/product/screens/deletion-alert.json
     case deletionAlert = "deletion-alert"
 
+    /// Recover an unfinished desktop link (flow launch). Spec: bipe-shared/product/screens/desktop-pending-link.json
+    case desktopPendingLink = "desktop-pending-link"
+
+    /// Device detail (flow devices). Spec: bipe-shared/product/screens/device-detail.json
+    case deviceDetail = "device-detail"
+
     /// Approve this phone (flow encryption). Spec: bipe-shared/product/screens/device-verification.json
     case deviceVerification = "device-verification"
 
@@ -186,6 +201,12 @@ public enum BipeScreen: String, CaseIterable, Sendable {
 
     /// Messages on this phone (flow encryption). Spec: bipe-shared/product/screens/encryption-status.json
     case encryptionStatus = "encryption-status"
+
+    /// Game card (flow chat). Spec: bipe-shared/product/screens/game-card.json
+    case gameCard = "game-card"
+
+    /// Games menu (flow chat). Spec: bipe-shared/product/screens/games-menu.json
+    case gamesMenu = "games-menu"
 
     /// Verificar com gov.br (trust step 5) (flow voce). Spec: bipe-shared/product/screens/govbr-verify.json
     case govbrVerify = "govbr-verify"
@@ -240,6 +261,9 @@ public enum BipeScreen: String, CaseIterable, Sendable {
 
     /// Invite people to Bipe (flow invites). Spec: bipe-shared/product/screens/invites.json
     case invites = "invites"
+
+    /// Language and region (flow settings). Spec: bipe-shared/product/screens/language-region.json
+    case languageRegion = "language-region"
 
     /// Link a computer: approve natively (flow devices). Spec: bipe-shared/product/screens/link-computer-approve.json
     case linkComputerApprove = "link-computer-approve"

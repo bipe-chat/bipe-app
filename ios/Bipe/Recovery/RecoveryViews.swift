@@ -283,7 +283,9 @@ private struct RecoveryPinView: View {
         case .newPin: return BipeStrings.pinCreateBody(String(BipeRegistries.pinLength))
         case .newPinConfirm: return nil
         default:
-            if let userId = model.softLogoutUserId { return BipeStrings.softLogoutBody(Self.name(of: userId)) }
+            if let userId = model.softLogoutUserId {
+                return BipeStrings.pinReasonSoftLogout(Self.name(of: userId), String(BipeRegistries.pinLength))
+            }
             return model.factor == .token ? BipeStrings.recoveryTokenFound : nil
         }
     }
@@ -359,6 +361,7 @@ private struct RecoveryBetaView: View {
                 .textContentType(.oneTimeCode)
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 12).fill(BipeColor.surfaceSunken))
+                .bipePinHaptics(count: model.betaPIN.count)
             if let error = model.betaError {
                 Footer(text: error, isError: true)
             }

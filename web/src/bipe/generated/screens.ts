@@ -12,6 +12,8 @@ export const BipeScreen = {
   accountDelete: "account-delete",
   /** New account (flow home). Spec: bipe-shared/product/screens/account-new.json */
   accountNew: "account-new",
+  /** Bipe PIN check (flow settings). Spec: bipe-shared/product/screens/account-pin-check.json */
+  accountPinCheck: "account-pin-check",
   /** Account start (flow launch). Spec: bipe-shared/product/screens/account-start.json */
   accountStart: "account-start",
   /** Account status (flow settings). Spec: bipe-shared/product/screens/account-status.json */
@@ -32,6 +34,10 @@ export const BipeScreen = {
   agendaSettings: "agenda-settings",
   /** Set up the agenda (flow business). Spec: bipe-shared/product/screens/agenda-setup.json */
   agendaSetup: "agenda-setup",
+  /** Amigo secreto card (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-card.json */
+  amigoSecretoCard: "amigo-secreto-card",
+  /** Set up an amigo secreto (flow groups). Spec: bipe-shared/product/screens/amigo-secreto-setup.json */
+  amigoSecretoSetup: "amigo-secreto-setup",
   /** App colours (flow settings). Spec: bipe-shared/product/screens/app-colors.json */
   appColors: "app-colors",
   /** App lock (flow settings). Spec: bipe-shared/product/screens/app-lock.json */
@@ -118,6 +124,10 @@ export const BipeScreen = {
   dataUse: "data-use",
   /** Account deletion asked on another device (flow settings). Spec: bipe-shared/product/screens/deletion-alert.json */
   deletionAlert: "deletion-alert",
+  /** Recover an unfinished desktop link (flow launch). Spec: bipe-shared/product/screens/desktop-pending-link.json */
+  desktopPendingLink: "desktop-pending-link",
+  /** Device detail (flow devices). Spec: bipe-shared/product/screens/device-detail.json */
+  deviceDetail: "device-detail",
   /** Approve this phone (flow encryption). Spec: bipe-shared/product/screens/device-verification.json */
   deviceVerification: "device-verification",
   /** Delete a DM (Apagar conversa) (flow chat). Spec: bipe-shared/product/screens/dm-delete.json */
@@ -126,6 +136,10 @@ export const BipeScreen = {
   drafts: "drafts",
   /** Messages on this phone (flow encryption). Spec: bipe-shared/product/screens/encryption-status.json */
   encryptionStatus: "encryption-status",
+  /** Game card (flow chat). Spec: bipe-shared/product/screens/game-card.json */
+  gameCard: "game-card",
+  /** Games menu (flow chat). Spec: bipe-shared/product/screens/games-menu.json */
+  gamesMenu: "games-menu",
   /** Verificar com gov.br (trust step 5) (flow voce). Spec: bipe-shared/product/screens/govbr-verify.json */
   govbrVerify: "govbr-verify",
   /** Create a group (flow groups). Spec: bipe-shared/product/screens/group-create.json */
@@ -162,6 +176,8 @@ export const BipeScreen = {
   inviteSignedIn: "invite-signed-in",
   /** Invite people to Bipe (flow invites). Spec: bipe-shared/product/screens/invites.json */
   invites: "invites",
+  /** Language and region (flow settings). Spec: bipe-shared/product/screens/language-region.json */
+  languageRegion: "language-region",
   /** Link a computer: approve natively (flow devices). Spec: bipe-shared/product/screens/link-computer-approve.json */
   linkComputerApprove: "link-computer-approve",
   /** Link a computer: scan the code (flow devices). Spec: bipe-shared/product/screens/link-computer-scan.json */

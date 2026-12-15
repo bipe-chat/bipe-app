@@ -2,7 +2,7 @@
 id: 2026-11-08-mac-palette-selection
 date: 2026-11-08
 kind: fixed
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1306]
 ---
 

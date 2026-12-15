@@ -33,11 +33,17 @@ struct BipeMacApp: App {
         WindowGroup(id: MacAppDelegate.mainWindowID) {
             MacRootView(workspace: workspace)
                 .frame(minWidth: 820, minHeight: 600)
+                // Spec room-link-open: a matrix: link from another app opens in this window. It waits in MacMatrixLinks
+                // until the chat list of the account shows.
+                .onOpenURL { url in _ = MacMatrixLinks.shared.offer(url) }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     SyncedSettings.refresh()
                     // The signed lists (bipe-chat/bipe#645): fetch from the core when the last fetch is old.
                     SignedLists.shared.appBecameActive()
+                    // Spec chat-list news room mark: read again when the app comes to the front.
+                    Task { for account in workspace.accounts { await account.refreshNews() } }
                 }
                 .macFont(.body)
                 .tint(BipeColor.accentFill)
@@ -57,11 +63,15 @@ struct BipeMacApp: App {
 
 struct MacRootView: View {
     @ObservedObject var workspace: MacWorkspace
+    /// Spec app-lock: while locked, the lock screen takes the window's place.
+    @ObservedObject private var lock = MacAppLock.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
-            if workspace.failed {
+            if lock.isLocked {
+                MacAppLockScreen(lock: lock)
+            } else if workspace.failed {
                 VStack(spacing: MacDesign.gap) {
                     MacNotice(text: BipeStrings.errorGeneric, danger: true)
                     Button(BipeStrings.appRetry) { workspace.restore() }.buttonStyle(.bipeProminent)
@@ -193,26 +203,68 @@ struct MacChatView: View {
     let face: MacAvatarDescriptor?
     @ObservedObject var media: MacMedia
     @StateObject private var model: MacTimeline
+    @StateObject private var identity: IdentityChangeModel
+    @ObservedObject var blocked: MacBlockedUsers
+    /// Opens another chat of this account in the window (inviteAgain makes a new DM).
+    let openChat: (String) -> Void
+    @StateObject private var pins = MacPinsModel()
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var composerFocused: Bool
     private enum Picker { case media, file }
     @State private var picker: Picker?
     @State private var reportReason = ""
     @State private var reportFailed = false
+    /// Spec chat-timeline jumpToDate: the calendar sheet shows.
+    @State private var pickingDate = false
     let forwardTargets: [MacRoomSummary]
+    /// The account's client, for the search in this chat.
+    let client: Client?
+    /// Spec chat-search openMessage: the message to scroll to once the timeline is ready.
+    let focus: MacMessageFocus?
+    @State private var searchingChat = false
 
-    init(room: Room, name: String, drafts: MacDrafts, media: MacMedia, face: MacAvatarDescriptor? = nil, forwardTargets: [MacRoomSummary] = [], opensPhotoPicker: Bool = false) {
+    init(room: Room, name: String, client: Client, drafts: MacDrafts, media: MacMedia, blocked: MacBlockedUsers,
+         face: MacAvatarDescriptor? = nil, forwardTargets: [MacRoomSummary] = [], opensPhotoPicker: Bool = false,
+         focus: MacMessageFocus? = nil, openChat: @escaping (String) -> Void = { _ in }) {
+        self.blocked = blocked
+        self.openChat = openChat
+        self.client = client
+        self.focus = focus
+        _identity = StateObject(wrappedValue: IdentityChangeModel(client: client, ownUserId: room.ownUserId(), roomId: room.id()))
         self.forwardTargets = forwardTargets
         _picker = State(initialValue: opensPhotoPicker ? .media : nil)
         self.room = room
         self.name = name
         self.face = face
         self.media = media
-        _model = StateObject(wrappedValue: MacTimeline(drafts: drafts))
+        _model = StateObject(wrappedValue: MacTimeline(drafts: drafts, client: client))
     }
 
-    private var composer: some View {
+    /// The person of a DM when this account blocked them: the block bar takes the composer's place (ADR 0141).
+    private var blockedPeer: String? {
+        guard model.isDm, let peer = model.peerID, blocked.isBlocked(peer) else { return nil }
+        return peer
+    }
+
+    @ViewBuilder private var composer: some View {
+        if let peer = blockedPeer {
+            MacBlockedBar(blocked: blocked, userID: peer, name: name)
+        } else if !model.canPost {
+            // Spec composer canPost false: the bar replaces the composer.
+            Text(BipeStrings.dmNoPermissionToPost).macFont(.footnote).foregroundStyle(BipeColor.inkSecondary)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16).background(BipeColor.surfaceRaised)
+        } else {
+            openComposer
+        }
+    }
+
+    private var openComposer: some View {
         VStack(spacing: 0) {
+            MacDmLeftBar(away: model.peerAway, name: name, inviting: model.invitingAgain) {
+                Task { if let roomID = await model.inviteAgain() { openChat(roomID) } }
+            }
+            MacIdentityChangeBar(model: identity)
+            MacTypingLine(names: model.typingNames)
             if model.failed { MacNotice(text: BipeStrings.errorGeneric, danger: true).padding() }
             if let error = model.uploadError, model.preparedAttachment == nil {
                 MacNotice(text: error, danger: true).padding()
@@ -231,18 +283,19 @@ struct MacChatView: View {
                 }
             }
             MacComposer(isEditing: model.editingID != nil,
-                        canSend: model.ready && !model.sending && model.canSubmitDraft,
+                        canSend: model.ready && !model.sending && model.canSubmitDraft && !identity.blocksSending,
                         canAttach: model.ready && !model.preparing && !model.sending,
                         preparing: model.preparing,
                         choose: { choice in
                             picker = choice == .file ? .file : .media
                         }, send: { Task { await model.send() } }) {
-                TextField(BipeStrings.appTimelineComposerPlaceholder, text: $model.draft, axis: .vertical)
+                TextField(BipeStrings.appTimelineComposerPlaceholder,
+                          text: Binding(get: { model.draft }, set: { model.editDraft($0) }), axis: .vertical)
                     .focused($composerFocused)
                     .lineLimit(1...5)
                     .onKeyPress(.return, phases: .down) { press in
                         guard !press.modifiers.contains(.shift) else { return .ignored }
-                        if model.ready && !model.sending && model.canSubmitDraft { Task { await model.send() } }
+                        if model.ready && !model.sending && model.canSubmitDraft && !identity.blocksSending { Task { await model.send() } }
                         return .handled
                     }
                     .textFieldStyle(.plain).padding(.vertical, 11)
@@ -254,6 +307,10 @@ struct MacChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !model.isEncrypted { MacNotice(text: BipeStrings.appTimelineNotEncrypted).padding() }
+            // Spec message-pins: groups only (ADR 0141).
+            if !model.isDm {
+                MacPinnedBanner(model: pins) { eventID in Task { await model.openOriginal(eventID: eventID) } }
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: MacDesign.gap) {
@@ -277,6 +334,10 @@ struct MacChatView: View {
                                                isHighlighted: model.highlightedRowID == message.id,
                                                openOriginal: { eventID in Task { await model.openOriginal(eventID: eventID) } },
                                                loadReply: { await model.loadReply(rowID: message.id) })
+                                    .modifier(MacSelectableRow(isOn: model.selection != nil,
+                                                               isPicked: model.selection?.contains(message.id) == true,
+                                                               canSelect: model.canSelect(message),
+                                                               toggle: { model.toggleSelection(message) }))
                                     .id(message.id).onAppear { model.startMoneyPause(message) }
                                     .onChange(of: message.warning) { _, _ in model.startMoneyPause(message) }
                             case .day(let id, let date):
@@ -309,15 +370,58 @@ struct MacChatView: View {
             }
 
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if let notice = model.notice {
+                    Text(notice).macFont(.callout).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(BipeColor.surfaceRaised, in: Capsule()).padding(.bottom, 6)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                // Spec message-forward startSelection: the selection bar takes the composer's place.
+                if model.selection != nil { MacSelectionBar(model: model) } else { composer }
+            }
+        }
         .navigationTitle(name)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 8) {
-                    if let face { MacAvatar(name: name, media: media, url: face.url, userID: face.userID, members: face.members, size: 28) }
+                    if let face { MacAvatar(name: name, media: media, url: face.url, userID: face.userID, members: face.members, size: 28, official: face.official) }
                     Text(name).macFont(.headline).lineLimit(1)
+                    MacNameMarks(isDm: face?.userID != nil, peerID: face?.userID, official: face?.official == true)
                 }
             }
+            // Spec chat-timeline jumpToDate (bipe#828): the toolbar holds the calendar on the Mac.
+            ToolbarItem(placement: .automatic) {
+                Button(BipeStrings.jumpToDateTitle) { pickingDate = true }.help(BipeStrings.jumpToDateTitle)
+            }
+            // Spec chat-search with roomId (bipe-chat/bipe#861): search in this chat.
+            if client != nil {
+                ToolbarItem(placement: .automatic) {
+                    Button { searchingChat = true } label: {
+                        Image(decorative: "magnifying-glass").resizable().scaledToFit().frame(width: 18, height: 18)
+                    }
+                    .help(BipeStrings.searchInChat).accessibilityLabel(BipeStrings.searchInChat)
+                }
+            }
+        }
+        .sheet(isPresented: $searchingChat) {
+            if let client {
+                MacChatSearchSheet(roomID: room.id(), chatName: name, client: client, openMessage: { eventID in
+                    searchingChat = false
+                    Task { await model.openOriginal(eventID: eventID) }
+                }, close: { searchingChat = false })
+            }
+        }
+        // Spec chat-search openMessage: scroll to the message once the timeline has loaded.
+        .task(id: focus?.id) {
+            guard let focus else { return }
+            for _ in 0..<50 where !model.ready {
+                guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
+            }
+            await model.openOriginal(eventID: focus.eventID)
+        }
+        .alert(BipeStrings.dmInviteAgainFailed, isPresented: $model.inviteAgainFailed) {
+            Button(BipeStrings.appClose, role: .cancel) {}
         }
         .alert(BipeStrings.appReactionFailed, isPresented: $model.reactionFailed) {
             Button(BipeStrings.appClose, role: .cancel) {}
@@ -351,10 +455,26 @@ struct MacChatView: View {
                 }
             }.formStyle(.grouped).frame(width: 460).navigationTitle(BipeStrings.appMessageActionReport)
         }
-        .sheet(item: $model.forwarding) { message in
-            MacForwardSheet(message: message, targets: forwardTargets) { model.forwarding = nil }
+        .sheet(item: $model.forwarding) { forwarding in
+            MacForwardSheet(forwarding: forwarding, targets: forwardTargets) { failed in
+                model.forwardClosed(failed: failed)
+            }
+        }
+        .sheet(isPresented: $pickingDate) {
+            MacJumpToDateSheet(pick: { day in
+                pickingDate = false
+                Task { await model.jumpToDate(day) }
+            }, cancel: { pickingDate = false })
+        }
+        .sheet(item: $model.openDay) { focus in
+            if let client = model.accountClient {
+                MacDayView(room: room, focus: focus, client: client, drafts: model.draftStore, media: media,
+                           isPrivateRoom: model.isPrivateRoom) { model.openDay = nil }
+            }
         }
         .task { await model.run(room: room) }
+        .task { await identity.observe() }
+        .task { await pins.observe(room: room) }
         .task(id: room.id()) { await media.checkRequestRooms(for: room.id()) }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, url.isFileURL, model.ready, !model.preparing, !model.sending else { return false }
@@ -386,7 +506,11 @@ struct MacChatView: View {
                     .interactiveDismissDisabled(model.sending)
             }
         }
-        .onDisappear { if !model.sending { model.cancelAttachment() } }
+        .onDisappear {
+            if !model.sending { model.cancelAttachment() }
+            // Spec voice-message: leaving the chat stops its playback and removes the decrypted audio.
+            MacVoicePlayer.shared.stop()
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.markRead() } } }
     }
 }

@@ -84,6 +84,12 @@ public struct BipeAPIClient: Sendable {
     public func checkPIN(_ pin: String, accessToken: String) async throws(BipeAPIError) {
         let _: NoContent = try await send(method: "POST", path: ["v1", "me", "pin", "check"], body: PINRequest(pin: pin), accessToken: accessToken)
     }
+
+    /// `POST /v1/me/pin/reset` (ADR 0283 rule 13). The app ran the biometric owner check first. The new PIN takes effect
+    /// when this phone claims the reset after `readyAt` (`claimRecovery`). 409 `pin_reset_pending` when one waits.
+    public func startPinReset(newPIN: String, accessToken: String) async throws(BipeAPIError) -> BipeRecoveryStarted {
+        try await send(method: "POST", path: ["v1", "me", "pin", "reset"], body: PINResetRequest(newPin: newPIN), accessToken: accessToken)
+    }
     
     /// `POST /v1/me/device-first`. Moves a beta account to a hidden password, once. Needs the current PIN (bipe-chat/bipe#908).
     public func moveToDeviceFirst(pin: String, accessToken: String) async throws(BipeAPIError) -> BipeCredentials {
@@ -109,6 +115,33 @@ public struct BipeAPIClient: Sendable {
     /// The server takes the device from the token.
     public func recordKeychainMove(accessToken: String) async throws(BipeAPIError) {
         let _: NoContent = try await send(method: "POST", path: ["v1", "me", "keychain-move"], body: Empty?.none, accessToken: accessToken)
+    }
+
+    // MARK: - Device key (ADR 0283)
+
+    /// `POST /v1/me/device-key`: the public key of this phone's device key, base64 SubjectPublicKeyInfo DER. The server
+    /// takes the device from the token. 204 also for the same key again; 409 `device_key_exists` for another key.
+    public func registerDeviceKey(publicKey: String, accessToken: String) async throws(BipeAPIError) {
+        let _: NoContent = try await send(method: "POST", path: ["v1", "me", "device-key"],
+                                          body: DeviceKeyRequest(publicKey: publicKey), accessToken: accessToken)
+    }
+
+    /// `POST /v1/me/password-once/challenge`: a single-use challenge, valid 5 minutes.
+    public func passwordOnceChallenge(accessToken: String) async throws(BipeAPIError) -> String {
+        let response: AttestChallengeResponse = try await send(method: "POST", path: ["v1", "me", "password-once", "challenge"],
+                                                               body: Empty?.none, accessToken: accessToken)
+        return response.challenge
+    }
+
+    /// `POST /v1/me/password-once`: a new hidden password, returned once. The caller keeps it in memory only and never
+    /// logs it. `signature` is base64 DER over ``BipeDeviceKey/passwordOnceMessage(userId:deviceId:challenge:)``.
+    public func passwordOnce(deviceId: String, challenge: String, signature: String,
+                             accessToken: String) async throws(BipeAPIError) -> String {
+        let response: PasswordOnceResponse = try await send(method: "POST", path: ["v1", "me", "password-once"],
+                                                            body: PasswordOnceRequest(deviceId: deviceId, challenge: challenge,
+                                                                                      signature: signature),
+                                                            accessToken: accessToken)
+        return response.password
     }
 
     /// `POST /v1/me/approval-nudge` (bipe-chat/bipe#628): a push to the other devices of the account while this device
@@ -310,20 +343,6 @@ public struct BipeAPIClient: Sendable {
         let _: NoContent = try await send(method: "PUT", path: ["v1", "me", "invites", id], body: InviteName(name: name), accessToken: accessToken)
     }
     
-    // MARK: - Messaging
-    
-    /// `GET /v1/me/messaging`. Who can message the caller.
-    public func messagingSetting(accessToken: String) async throws(BipeAPIError) -> BipeWhoCanMessage {
-        let response: MessagingSetting = try await send(method: "GET", path: ["v1", "me", "messaging"], body: Empty?.none, accessToken: accessToken)
-        return response.whoCanMessage
-    }
-    
-    /// `PUT /v1/me/messaging`. The server enforces it on invites.
-    public func setMessagingSetting(_ value: BipeWhoCanMessage, accessToken: String) async throws(BipeAPIError) -> BipeWhoCanMessage {
-        let response: MessagingSetting = try await send(method: "PUT", path: ["v1", "me", "messaging"], body: MessagingSetting(whoCanMessage: value), accessToken: accessToken)
-        return response.whoCanMessage
-    }
-    
     // MARK: - Handles
     
     /// `GET /v1/handles/{handle}/availability`. No auth.
@@ -495,6 +514,22 @@ public struct BipeAPIClient: Sendable {
         let challenge: String
     }
     
+    private struct DeviceKeyRequest: Encodable {
+        let publicKey: String
+    }
+
+    private struct PasswordOnceRequest: Encodable {
+        let deviceId: String
+        let challenge: String
+        let signature: String
+    }
+
+    /// Never printed: the password is a secret.
+    private struct PasswordOnceResponse: Decodable, CustomStringConvertible {
+        let password: String
+        var description: String { "PasswordOnceResponse" }
+    }
+
     private struct ResolveRequest: Encodable {
         let userIds: [String]
     }
@@ -521,10 +556,6 @@ public struct BipeAPIClient: Sendable {
     
     private struct InviteName: Encodable {
         let name: String
-    }
-    
-    private struct MessagingSetting: Codable {
-        let whoCanMessage: BipeWhoCanMessage
     }
     
     private struct ResolveResponse: Decodable {
@@ -559,6 +590,10 @@ public struct BipeAPIClient: Sendable {
     
     private struct PINRequest: Encodable {
         let pin: String
+    }
+
+    private struct PINResetRequest: Encodable {
+        let newPin: String
     }
 
     private struct PINChangeRequest: Encodable {
@@ -689,6 +724,9 @@ public struct BipeAPIClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // ADR 0298: the app's screen language, not the system list that URLSession sends by default. bipe-api sends
+        // news and other server text in it.
+        request.setValue(Self.appLanguage, forHTTPHeaderField: "Accept-Language")
         if let accessToken {
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
@@ -736,6 +774,9 @@ public struct BipeAPIClient: Sendable {
         }
     }
     
+    /// The language the app's screens show: the first of the app's own localizations for this device (pt-BR or en).
+    static let appLanguage = Bundle.main.preferredLocalizations.first ?? "pt-BR"
+
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -918,6 +959,8 @@ public struct BipeGroupLinkPreview: Decodable, Sendable {
     /// The creator's public name, else @handle.
     public let inviterName: String?
     public let signsUp: Bool?
+    /// The group has registries/group-limits.json maxMembers members (ADR 0253): nobody new can join.
+    public let full: Bool?
 }
 
 /// One active group link (ADR 0184).
@@ -1244,6 +1287,14 @@ public enum BipeAPIErrorCode: String, Sendable {
     case supportUnavailable = "support_unavailable"
     /// 409. An account deletion already waits (ADR 0140).
     case deletionPending = "deletion_pending"
+    /// 409. A PIN reset already waits on the account (POST /v1/me/pin/reset, ADR 0283 rule 13).
+    case pinResetPending = "pin_reset_pending"
+    /// 409. This device already registered another device key (POST /v1/me/device-key, ADR 0283).
+    case deviceKeyExists = "device_key_exists"
+    /// 409. This device has no device key (POST /v1/me/password-once, ADR 0283). The phone recovers.
+    case deviceKeyMissing = "device_key_missing"
+    /// 409. A beta account keeps its own password (POST /v1/me/password-once, ADR 0283 decision 9).
+    case deviceFirstRequired = "device_first_required"
     // Business tools (api/business-schemas.json AgendaError). Texts: BipeAPIError.agendaMessage.
     case slotTaken = "slot_taken"
     case holdExpired = "hold_expired"
@@ -1279,6 +1330,7 @@ public enum BipeAPIErrorCode: String, Sendable {
     case keepLimit = "keep_limit"
     /// 409. The groups service account is not in the group or may not invite (ADR 0184).
     case groupLinkNoAccess = "group_link_no_access"
+    case groupFull = "group_full"
     /// 403. A device of a work account that is not the owner's (ADR 0251).
     case ownerOnly = "owner_only"
     /// 409. The work account has the most people it can have (ADR 0252).
@@ -1293,6 +1345,8 @@ public enum BipeAPIErrorCode: String, Sendable {
     case seatRequired = "seat_required"
     /// 409. The work account already has a Geral room (ADR 0284); the app joins that one.
     case geralExists = "geral_exists"
+    /// 409. Another device of the person stored a member recovery key first (bipe#1471); the app reads the session again.
+    case recoveryChanged = "recovery_changed"
 }
 
 public enum BipeAPIError: Error, Sendable, Equatable {
@@ -1343,12 +1397,13 @@ public enum BipeAPIError: Error, Sendable, Equatable {
             case .pinWrong: BipeStrings.pinWrong(reason ?? "0")
             case .pinBlocked: BipeStrings.pinBlockedBody(String(BipeRegistries.pinMaxWrongTries))
             case .pinNotSet: BipeStrings.pinCreateBody(String(BipeRegistries.pinLength))
-            case .alreadyDeviceFirst: BipeStrings.errorGeneric
+            case .alreadyDeviceFirst, .deviceKeyExists, .deviceKeyMissing, .deviceFirstRequired: BipeStrings.errorGeneric
             case .recoveryInvalid: BipeStrings.errorRecoveryInvalid
             case .emailUnavailable: BipeStrings.errorEmailUnavailable
             case .termsRequired: BipeStrings.signupTermsRequired
             case .supportUnavailable: BipeStrings.supportOpenFailed
             case .deletionPending: BipeStrings.deletionError
+            case .pinResetPending: BipeStrings.pinResetPending
             case .linkTaken: BipeStrings.linkedAccountTaken
             case .linkUnavailable: BipeStrings.linkedAccountError
             case .slotTaken, .holdExpired, .tooManyOpenBookings, .outsideNotice, .outsideHorizon, .agendaNotPublished,
@@ -1365,11 +1420,12 @@ public enum BipeAPIError: Error, Sendable, Equatable {
             case .brandMarkLimit: BipeStrings.brandMarksLimit
             case .keepLimit: BipeStrings.voiceKeepLimit(String(BipeRegistries.voiceMediaMaxKeptPerAccount))
             case .groupLinkNoAccess: BipeStrings.groupLinkErrorAccess
+            case .groupFull: BipeStrings.groupLinkFull(String(BipeRegistries.groupMaxMembers))
             case .ownerOnly: BipeStrings.teamOwnerOnly
             case .seatLimit, .seatWindowOpen: BipeStrings.teamError
             case .seatWindowClosed: BipeStrings.teamAddExpired
             case .chatTaken, .seatRequired: BipeStrings.chatAssignError
-            case .geralExists: BipeStrings.internoError
+            case .geralExists, .recoveryChanged: BipeStrings.internoError
             case .badRequest, .notFound, .internal: BipeStrings.errorGeneric
             }
         case .network:

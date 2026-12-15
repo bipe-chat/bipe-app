@@ -2,7 +2,7 @@
 id: 2026-11-07-request-rooms-sync
 date: 2026-11-07
 kind: fixed
-platforms: [ios, android, macos]
+platforms: [ios, android, mac]
 refs: [bipe#1162]
 ---
 

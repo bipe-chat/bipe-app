@@ -6,7 +6,7 @@
 # the previews in android/app/src/screenshotTest on the JVM (no emulator) at 1080x1920. tools/store-captures.mjs
 # copies them into the bipe-web layout appstore/raw/play-phone/light/<locale>/<slug>.png, and the run keeps them
 # as the artifact play-phone-captures. Nothing goes to a store: tools/play.mjs listing sends the listing only in
-# store-release.yml behind BIPE_SWITCH_READY.
+# store-release.yml behind BIPE_STORE_LAUNCH.
 name: store-captures
 
 on:
@@ -57,3 +57,12 @@ jobs:
           name: play-phone-captures
           path: ${{ runner.temp }}/captures
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: play-phone-capture-failures
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+            android/app/build/outputs/screenshotTest-results/
+          if-no-files-found: warn

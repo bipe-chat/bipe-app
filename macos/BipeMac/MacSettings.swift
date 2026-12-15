@@ -16,8 +16,24 @@ final class MacSettingsModel: ObservableObject {
     @Published private(set) var status: BipeAccountStatus?
     @Published private(set) var hasRecoveryKey = false
     @Published private(set) var notificationsOn: Bool?
+    /// Spec linked-devices phase, read-only on the Mac (ADR 0291).
+    @Published private(set) var devices = DevicesPhase.loading
+    @Published private(set) var deviceCounts: BipeDevices.Counts?
+    /// Place per IP (GET /v1/web-link/place). The IP goes to no outside service.
+    @Published private(set) var places: [String: String] = [:]
+
+    enum DevicesPhase: Equatable {
+        case loading
+        case loaded([BipeDevices.Row])
+        case failed
+    }
 
     init(account: MacAccount) { self.account = account }
+
+    var deviceRows: [BipeDevices.Row] {
+        if case .loaded(let rows) = devices { return rows }
+        return []
+    }
 
     /// `nil` until GET /v1/me/account answers. The Mac has no token store of its own, so the server's flag counts
     /// (spec settings-root, Mac note).
@@ -35,7 +51,40 @@ final class MacSettingsModel: ObservableObject {
         async let messaging: Void = loadMessaging()
         async let accountStatus: Void = loadAccount()
         async let notifications: Void = loadNotifications()
-        _ = await (messaging, accountStatus, notifications)
+        async let devices: Void = loadDevices()
+        _ = await (messaging, accountStatus, notifications, devices)
+    }
+
+    /// Spec linked-devices appear: the devices, the entries of the drafts room, deviceRows, then the place of each row.
+    func loadDevices() async {
+        guard let list = await MacDeviceEntries.list(account: account) else {
+            if deviceRows.isEmpty { devices = .failed }
+            return
+        }
+        devices = .loaded(list.rows)
+        deviceCounts = list.counts
+        let api = account.api
+        for ip in Set(list.rows.compactMap(\.ip)) where places[ip] == nil {
+            let found = try? await account.authorized { (token: String) async throws(BipeAPIError) -> BipeWebLinkPlace in
+                try await api.webLinkPlace(ip: ip, accessToken: token)
+            }
+            if let label = found?.label() { places[ip] = label }
+        }
+    }
+
+    /// Spec linked-devices retry.
+    func retryDevices() async {
+        devices = .loading
+        await loadDevices()
+    }
+
+    func place(of row: BipeDevices.Row) -> String? {
+        row.ip.flatMap { places[$0] }
+    }
+
+    /// The title of the approving device for device-detail linkedBy.
+    func deviceName(of deviceId: String) -> String {
+        deviceRows.first { $0.deviceId == deviceId }?.title ?? deviceId
     }
 
     private func loadMessaging() async {
@@ -74,6 +123,7 @@ final class MacSettingsModel: ObservableObject {
         case .account: waysBack?.summary
         case .notifications: notificationsOn.map { $0 ? BipeStrings.settingsNotificationsOn : BipeStrings.macNotificationsOff }
         case .help: BipeStrings.helpVersion(MacSettingsText.version)
+        case .devices: deviceCounts?.summary
         case .profile, .chats: nil
         }
     }
@@ -235,20 +285,29 @@ private struct MacSettingsGroupView: View {
     @ObservedObject var workspace: MacWorkspace
     let group: BipeSettingsGroup
     @AppStorage(MacReceiptPolicy.key) private var readReceipts = true
+    @AppStorage(MacPresence.key) private var sharePresence = true
     @AppStorage(BipeSettingsRow.chatsMediaQuality.rawValue) private var mediaQuality = "standard"
     @AppStorage(BipeSettingsRow.chatsAppearance.rawValue) private var appearance = "system"
     @AppStorage(AppTheme.paletteKey) private var palette = BipePalette.standard.rawValue
     @State private var showsSignOut = false
+    /// Spec app-lock: the setup or the PIN check of the appLock switch.
+    private enum LockSheet: Identifiable { case setup, pinCheck; var id: Self { self } }
+    @State private var lockSheet: LockSheet?
+    @ObservedObject private var lock = MacAppLock.shared
     @State private var failed = false
     private var language: String { Locale.current.language.languageCode?.identifier == "pt" ? "pt" : "en" }
 
     private func hasHandler(_ row: BipeSettingsRow) -> Bool {
         if row.kind == .url { return row.url(language: language) != nil }
         switch row {
-        case .privacyMessaging, .privacyReadReceipts,
+        case .privacyMessaging, .privacyRequestPhotos, .privacyPresence, .privacyReadReceipts,
              .accountWaysBackStatus, .accountEmail, .accountLinkedAccounts, .accountRecoveryKey,
-             .accountLinkedDevices, .accountSignOut,
+             .accountSignOut, .accountAppLock,
              .chatsAppearance, .chatsColors, .chatsShowMedia, .chatsMediaQuality: return true
+        // Spec app-lock: Touch ID unlock while the lock is on and the Mac has Touch ID.
+        case .accountBiometricUnlock: return lock.isOn && OwnerCheck.biometricKind != .none
+        // Version history (house changelog standard): the Mac opens the public page, not a native screen.
+        case .helpVersions: return BipeSettingsUrl.versions.url(language: language) != nil
         default: return false
         }
     }
@@ -264,6 +323,9 @@ private struct MacSettingsGroupView: View {
         Form {
             if group == .account, let warning = model.waysBack?.warning {
                 Section { MacNotice(text: warning) }
+            }
+            if group == .devices {
+                MacDeviceSections(model: model)
             }
             ForEach(sections, id: \.section.key) { visible in
                 Section {
@@ -281,6 +343,12 @@ private struct MacSettingsGroupView: View {
         .accessibilityIdentifier(BipeScreen.settingsGroup.rawValue)
         .task { await model.load() }
         .sheet(isPresented: $showsSignOut) { MacSignOutView(model: model, workspace: workspace) }
+        .sheet(item: $lockSheet) { sheet in
+            switch sheet {
+            case .setup: MacAppLockSetupSheet(lock: lock) { lockSheet = nil }
+            case .pinCheck: MacAppLockPinCheckSheet(lock: lock, onPass: { lockSheet = nil; lock.remove() }, close: { lockSheet = nil })
+            }
+        }
         .alert(BipeStrings.errorGeneric, isPresented: $failed) {}
     }
 
@@ -294,6 +362,16 @@ private struct MacSettingsGroupView: View {
             Text(BipeStrings.macAccountChangeOnPhone)
         } else if let footer = section.footer {
             Text(footer)
+        }
+    }
+
+    /// Spec app-lock turnOff: the Mac's owner check (Touch ID or the login password), or the app lock PIN on a Mac
+    /// with no owner check. On a pass, the PIN and Touch ID unlock go.
+    private func turnLockOff() async {
+        if OwnerCheck.canCheckOwner {
+            if await OwnerCheck.owner(reason: BipeStrings.accountAppLockOffReason) { lock.remove() }
+        } else {
+            lockSheet = .pinCheck
         }
     }
 
@@ -321,6 +399,13 @@ private struct MacSettingsGroupView: View {
                 Text(BipeStrings.messagingVerified).tag(BipeWhoCanMessage.verified)
                 Text(BipeStrings.messagingContacts).tag(BipeWhoCanMessage.contacts)
             }.disabled(model.whoCanMessage == nil)
+        case .privacyRequestPhotos:
+            MacRequestPhotosRow(media: model.account.media, title: row.title)
+            if let footer = row.footer { Text(footer).macFont(.callout).foregroundStyle(BipeColor.inkSecondary) }
+        case .privacyPresence:
+            // Spec typing-indicator sharesTyping: off stops sending and showing typing on this Mac.
+            Toggle(row.title, isOn: $sharePresence)
+            if let footer = row.footer { Text(footer).macFont(.callout).foregroundStyle(BipeColor.inkSecondary) }
         case .privacyReadReceipts:
             Toggle(row.title, isOn: Binding(get: { readReceipts }, set: {
                 readReceipts = $0
@@ -335,12 +420,22 @@ private struct MacSettingsGroupView: View {
             valueRow(row, linkedSummary)
         case .accountRecoveryKey:
             valueRow(row, model.hasRecoveryKey ? BipeStrings.accountRecoveryKeySaved : BipeStrings.accountRecoveryKeyMissing)
-        case .accountLinkedDevices:
-            NavigationLink { MacLinkedDevicesView(account: model.account) } label: { Text(row.title) }
         case .accountSignOut:
             Button(role: .destructive) { showsSignOut = true } label: {
                 Text(row.title).foregroundStyle(BipeColor.trustDangerInk)
             }.buttonStyle(.plain)
+        case .accountAppLock:
+            Toggle(row.title, isOn: Binding(get: { lock.isOn }, set: { isOn in
+                if isOn { lockSheet = .setup } else { Task { await turnLockOff() } }
+            }))
+        case .accountBiometricUnlock:
+            Toggle(BipeStrings.accountBiometricUnlock(OwnerCheck.biometricWord), isOn: Binding(get: { lock.biometricOn }, set: { isOn in
+                Task {
+                    // Turning it on asks for Touch ID once.
+                    if isOn, !(await OwnerCheck.biometrics(reason: BipeStrings.appLockBiometric(OwnerCheck.biometricWord))) { return }
+                    lock.setBiometricUnlock(isOn)
+                }
+            }))
         case .chatsAppearance:
             Picker(row.title, selection: $appearance) {
                 Text(BipeStrings.chatsAppearanceSystem).tag("system")
@@ -358,9 +453,21 @@ private struct MacSettingsGroupView: View {
                 Text(BipeStrings.chatsMediaQualityStandard).tag("standard")
                 Text(BipeStrings.chatsMediaQualityHigh).tag("high")
             }
+        case .helpVersions:
+            if let url = BipeSettingsUrl.versions.url(language: language) { Link(row.title, destination: url) }
         default:
             if let url = row.url(language: language) { Link(row.title, destination: url) }
         }
+    }
+}
+
+/// Spec chat-requests hidePhotos: the account's invite avatar setting (MSC4278 invite_avatars).
+private struct MacRequestPhotosRow: View {
+    @ObservedObject var media: MacMedia
+    let title: String
+
+    var body: some View {
+        Toggle(title, isOn: Binding(get: { !media.showsInvitePhotos }, set: { media.setHideInvitePhotos($0) }))
     }
 }
 
@@ -374,77 +481,6 @@ private struct MacShowMediaRow: View {
             Text(BipeStrings.chatsShowMediaPrivate).tag(MediaPreviews.private)
             Text(BipeStrings.chatsShowMediaNever).tag(MediaPreviews.off)
         }.disabled(media.policy == nil)
-    }
-}
-
-/// Spec linked-devices, Mac note: the other devices of the account, read-only. Signing one out needs the phone.
-private struct MacLinkedDevicesView: View {
-    enum Phase { case loading, loaded, failed }
-    let account: MacAccount
-    @State private var phase = Phase.loading
-    @State private var devices: [BipeMatrixDevice] = []
-
-    var body: some View {
-        Form {
-            Section {
-                switch phase {
-                case .loading:
-                    ProgressView().frame(maxWidth: .infinity)
-                case .failed:
-                    Text(BipeStrings.linkedDevicesError).foregroundStyle(BipeColor.inkSecondary)
-                    Button(BipeStrings.appRetry) { Task { await load() } }.buttonStyle(.bipeBordered)
-                case .loaded:
-                    if devices.isEmpty {
-                        Text(BipeStrings.linkedDevicesEmpty).foregroundStyle(BipeColor.inkSecondary)
-                    }
-                    ForEach(devices) { device in
-                        HStack(spacing: 12) {
-                            Image(decorative: "desktop").renderingMode(.template).resizable()
-                                .frame(width: 22, height: 22).foregroundStyle(BipeColor.glyphSecondary)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(Self.name(device))
-                                if let lastUsed = device.lastUsed {
-                                    Text(BipeStrings.linkedDevicesLastUsed(lastUsed.formatted(.relative(presentation: .named))))
-                                        .macFont(.subheadline).foregroundStyle(BipeColor.inkSecondary)
-                                }
-                            }
-                        }
-                    }
-                }
-            } footer: {
-                Text(BipeStrings.macLinkedDevicesFooter)
-            }
-        }
-        .formStyle(.grouped)
-        .macFont(.body)
-        .navigationTitle(BipeStrings.linkedDevicesTitle)
-        .accessibilityIdentifier(BipeScreen.linkedDevices.rawValue)
-        .task { await load() }
-    }
-
-    /// Action appear: the devices of the account without this Mac, newest use first.
-    private func load() async {
-        phase = .loading
-        guard let client = account.client, let homeserver = URL(string: client.homeserver()) else {
-            phase = .failed
-            return
-        }
-        let matrix = BipeMatrixAccountAPI(homeserver: homeserver)
-        do {
-            let ownID = try? client.deviceId()
-            devices = try await account.authorized { (token: String) async throws(BipeAPIError) -> [BipeMatrixDevice] in
-                try await matrix.devices(accessToken: token)
-            }.filter { $0.deviceId != ownID }.sorted { ($0.lastSeenTs ?? 0) > ($1.lastSeenTs ?? 0) }
-            phase = .loaded
-        } catch {
-            phase = .failed
-        }
-    }
-
-    private static func name(_ device: BipeMatrixDevice) -> String {
-        guard let name = device.displayName, !name.isEmpty else { return BipeStrings.linkedDevicesUnknownName }
-        return name
     }
 }
 

@@ -40,7 +40,10 @@ data class BipePendingSignup(
 /** The device-only secrets of one account. */
 @Serializable
 data class BipeVaultAccount(
-    /** The hidden MAS password (ADR 0059: this device only). */
+    /**
+     * The hidden MAS password, only from sign-up, a recovery or the beta move until the device key is registered
+     * (ADR 0283). `null` after that; the entry stays, so the account keeps its token and its place.
+     */
     @SerialName("password") val password: String? = null,
     /**
      * The recovery token. Kept here too, so recovery-start finds it after a sign-out even without the synced store.
@@ -62,6 +65,8 @@ data class BipeVaultData(
     @SerialName("pending_inviters") val pendingInviters: Map<String, String> = emptyMap(),
     /** A slow recovery that waits for its claim (spec recovery-waiting). On this device only, until the claim ends. */
     @SerialName("pending_recovery") val pendingRecovery: BipeRecoveryStarted? = null,
+    /** Matrix ID to the PIN reset that this phone started for it (ADR 0283 rule 13). On this device only. */
+    @SerialName("pin_resets") val pinResets: Map<String, BipeRecoveryStarted> = emptyMap(),
     /**
      * Matrix ID ([LEGACY_OWNER] for the entry from before bipe-chat/bipe#265) to the fingerprint
      * ([BipeSyncedTokenCodec.fingerprint]) of a token the API rejected (`recovery_invalid`) or a recovery replaced, until
@@ -74,6 +79,15 @@ data class BipeVaultData(
     /** New credentials under their Matrix ID; the account becomes the newest. The token is not synced yet. */
     fun withCredentials(userId: String, password: String, token: String): BipeVaultData =
         copy(accounts = accounts - userId + (userId to BipeVaultAccount(password, token)))
+
+    /**
+     * ADR 0283: the device key is registered, so the hidden password leaves the phone. The entry, its token and its place
+     * in the order stay.
+     */
+    fun withoutPassword(userId: String): BipeVaultData {
+        val account = accounts[userId]?.takeIf { it.password != null } ?: return this
+        return copy(accounts = accounts + (userId to account.copy(password = null)))
+    }
 
     /** Marks the token synced, only when the account still has this token. */
     fun withTokenSynced(userId: String, token: String): BipeVaultData {
@@ -138,9 +152,16 @@ class BipeAccountVault(context: Context) : BipeVaultStore {
      */
     suspend fun store(userId: String, password: String, token: String) = update { it.withCredentials(userId, password, token) }
 
+    /** ADR 0283: drops the hidden password of [userId] after its device key is registered. */
+    suspend fun deletePassword(userId: String) = update { it.withoutPassword(userId) }
+
     suspend fun savePendingRecovery(recovery: BipeRecoveryStarted) = update { it.copy(pendingRecovery = recovery) }
 
     suspend fun deletePendingRecovery() = update { it.copy(pendingRecovery = null) }
+
+    suspend fun savePinReset(userId: String, reset: BipeRecoveryStarted) = update { it.copy(pinResets = it.pinResets + (userId to reset)) }
+
+    suspend fun deletePinReset(userId: String) = update { it.copy(pinResets = it.pinResets - userId) }
 
     /** The pending sign-up, or a new one with a fresh key. The new one is stored before the first request goes out. */
     suspend fun pendingSignup(pin: String): BipePendingSignup {
@@ -160,7 +181,7 @@ class BipeAccountVault(context: Context) : BipeVaultStore {
         // A Keystore that cannot answer now is like any other passing Keystore error: keep the file, write nothing.
         val ownKey = runCatching { hasOwnKey() }.getOrNull() ?: return@withContext null
         if (!ownKey) {
-            // This app never wrote the file: on the store ID set it is the fork's vault (same name, its own key,
+            // This app never wrote the file: it is the fork's vault (same name, its own key,
             // bipe-chat/bipe#603). Keep it for BipeForkVault and start empty; never delete it as a lost key. When the
             // move fails, write nothing, so the fork's file is never overwritten.
             return@withContext if (setAside(file)) BipeVaultData() else null

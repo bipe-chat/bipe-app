@@ -2,14 +2,14 @@
 // Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
 // Copyright 2026 Bipe contributors
 
-// Moved from BipeKit.
-
 import Foundation
 import Security
 
 /// Keychain storage for a device-first account (ADR 0057, ADR 0059). Nothing here is ever shown to the user or logged.
 ///
 /// - The hidden MAS password stays on this device: `AfterFirstUnlockThisDeviceOnly`, never synced, not in backups.
+///   It stays only until the device key is registered (ADR 0283). Then `forgetPassword` empties the item and keeps it as
+///   the account record: an empty secret means "no password", and the item's creation date still orders the accounts.
 /// - The recovery token syncs through iCloud Keychain (`kSecAttrSynchronizable`). On a new phone the token and the PIN
 ///   get a new password from the API (`POST /v1/recovery/token`). The token alone gives no access.
 /// - A pending email recovery (its claim secret) stays on this device.
@@ -39,12 +39,13 @@ public nonisolated struct BipeCredentialStore: Sendable {
         case passwordExcluded = "chat.bipe.account.password.excluded"
         case tokenExcluded = "chat.bipe.account.recovery-token.excluded"
         case storeKey = "chat.bipe.account.store-key"
+        case pinReset = "chat.bipe.account.pin-reset"
     }
     
     /// Every service this store writes, sign-out markers first: the app-group move (bipe-chat/bipe#531) copies a marker
     /// before the items it hides.
     public static let keychainServices: [String] = [Service.passwordExcluded, .tokenExcluded, .password, .recoveryToken,
-                                                    .pendingSignup, .pendingRecovery, .storeKey].map(\.rawValue)
+                                                    .pendingSignup, .pendingRecovery, .storeKey, .pinReset].map(\.rawValue)
 
     /// A sign-up whose credentials are not stored yet (ADR 0094). The key makes a retry return the same account.
     /// The PIN is the one the first try sent, so the app lock gets the PIN the account really has.
@@ -88,13 +89,23 @@ public nonisolated struct BipeCredentialStore: Sendable {
         write(.recoveryToken, account: userID, value: Data(token.utf8), synchronizable: true)
     }
     
-    /// The newest password stored on this device, if any.
+    /// The newest password stored on this device, if any. An emptied account record is no password.
     public func password() -> Item? {
-        read(.password).flatMap(Self.item)
+        readAll(.password).compactMap(Self.item).first { !$0.secret.isEmpty }
     }
     
+    /// `nil` also for an emptied account record (ADR 0283).
     public func password(for userID: String) -> Item? {
-        read(.password, account: userID).flatMap(Self.item)
+        read(.password, account: userID).flatMap(Self.item).flatMap { $0.secret.isEmpty ? nil : $0 }
+    }
+
+    /// ADR 0283: the device key is registered, so this phone keeps no hidden password. Empties the secret in place and
+    /// keeps the item, so the account stays on the phone with its creation date. Does nothing when no password is
+    /// stored, so a signed-out account never comes back. `false` when the write failed: the next launch tries again.
+    @discardableResult
+    public func forgetPassword(for userID: String) -> Bool {
+        guard password(for: userID) != nil else { return true }
+        return write(.password, account: userID, value: Data(), synchronizable: false)
     }
     
     /// The newest recovery token, from this device or synced from another device of the same Apple account.
@@ -183,6 +194,23 @@ public nonisolated struct BipeCredentialStore: Sendable {
     
     public func deletePendingRecovery() {
         delete(.pendingRecovery)
+    }
+
+    // MARK: - PIN reset on this phone (ADR 0283 rule 13)
+
+    /// The PIN reset that this phone started for `userId` (POST /v1/me/pin/reset). This device only, never synced:
+    /// the claim secret proves this phone.
+    public func savePinReset(_ reset: BipeRecoveryStarted, for userId: String) {
+        guard let data = try? Self.encoder.encode(reset) else { return }
+        write(.pinReset, account: userId, value: data, synchronizable: false)
+    }
+
+    public func pinReset(for userId: String) -> BipeRecoveryStarted? {
+        read(.pinReset, account: userId).flatMap { try? Self.decoder.decode(BipeRecoveryStarted.self, from: $0.data) }
+    }
+
+    public func deletePinReset(for userId: String) {
+        delete(.pinReset, account: userId)
     }
     
     // MARK: - SDK store key
@@ -338,6 +366,7 @@ public nonisolated struct BipeCredentialStore: Sendable {
     }
 
     /// Discovery keeps the creation date for the oldest-account default, while preferring the own-group value.
+    /// Emptied account records (ADR 0283) are in the list with an empty secret.
     public func passwordsWithCreationDates() -> [(item: Item, created: Date)] {
         records(.password).compactMap { record in
             Self.item((record.account, record.data)).map { ($0, record.created) }

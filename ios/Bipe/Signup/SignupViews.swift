@@ -102,11 +102,21 @@ private typealias BipeTextField = OnboardingTextField
 
 // MARK: - onboarding-welcome
 
+private enum WelcomeSheet: String, Identifiable {
+    case site
+    case languageRegion
+
+    var id: String { rawValue }
+}
+
 struct OnboardingWelcomeView: View {
     @ObservedObject var model: SignupFlowModel
     /// How far the button sheet reaches over the cover.
     private static let sheetOverlap: CGFloat = 28
-    @State private var showsSite = false
+    /// One sheet at a time: the site (learnMore) or language-region (openLanguageRegion).
+    @State private var sheet: WelcomeSheet?
+    /// Action pasteLink: the clipboard holds a URL. Read with detectPatterns, which shows no paste prompt.
+    @State private var clipboardHasLink = false
     /// The wordmark follows the system text size.
     @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize: CGFloat = 52
 
@@ -150,10 +160,19 @@ struct OnboardingWelcomeView: View {
         }
         .accessibilityIdentifier(BipeScreen.onboardingWelcome.rawValue)
         .task { await model.appear() }
-        // Action learnMore: the site in the in-app browser, so sign-up stays where it was.
-        .sheet(isPresented: $showsSite) {
-            SafariPage(url: BipeLegalLinks.homeURL(site: AppConfig.publicSite))
-                .ignoresSafeArea()
+        .task { await checkClipboard() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await checkClipboard() }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            // Action learnMore: the site in the in-app browser, so sign-up stays where it was.
+            case .site:
+                SafariPage(url: BipeLegalLinks.homeURL(site: AppConfig.publicSite))
+                    .ignoresSafeArea()
+            case .languageRegion:
+                NavigationStack { LanguageRegionView() }
+            }
         }
     }
 
@@ -177,7 +196,7 @@ struct OnboardingWelcomeView: View {
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
                 .minimumScaleFactor(0.7)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { showsSite = true } label: {
+            Button { sheet = .site } label: {
                 HStack(spacing: 4) {
                     Text(BipeStrings.onboardingLearnMore)
                     PhosphorIcon.caretRight.image
@@ -190,6 +209,16 @@ struct OnboardingWelcomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // Action openLanguageRegion: the app language and the region, for example "Português · Brasil".
+            Button { sheet = .languageRegion } label: {
+                Text([AppLanguageChoice.shownTitle, AppRegion.title(AppRegion.current)].joined(separator: " · "))
+                    .font(.subheadline)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(BipeStrings.settingsLanguageRegion)
+            .accessibilityValue([AppLanguageChoice.shownTitle, AppRegion.title(AppRegion.current)].joined(separator: ", "))
             // The build that runs, small and quiet, for testers (same text as bipe_help_version in Settings).
             Text(AppVersion.display)
                 .font(.caption2)
@@ -221,8 +250,34 @@ struct OnboardingWelcomeView: View {
                     // haveAccount: recovery-start (bipe-chat/bipe#556).
                     SecondaryButton(title: button.title) { model.onHaveAccount() }
                 }
+                if clipboardHasLink, model.invite == nil {
+                    // Action pasteLink: iOS has no install referrer, so the link page copied the link before the
+                    // App Store opened. The system paste button reads the clipboard only on a tap, with no prompt.
+                    HStack(spacing: 12) {
+                        Text(BipeStrings.onboardingPasteLink)
+                            .font(.subheadline)
+                            .foregroundStyle(BipeColor.inkSecondary)
+                        PasteButton(payloadType: String.self) { texts in
+                            guard let text = texts.first else { return }
+                            Task { @MainActor in await model.pasteLink(text) }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .buttonBorderShape(.capsule)
+                        .tint(BipeColor.accentFill)
+                    }
+                }
             }
         }
+    }
+
+    /// Action pasteLink: shown while the clipboard holds a URL.
+    private func checkClipboard() async {
+        let found: Bool = await withCheckedContinuation { done in
+            UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { result in
+                done.resume(returning: (try? result.get())?.contains(.probableWebURL) ?? false)
+            }
+        }
+        clipboardHasLink = found
     }
 
     /// The title of the start variant; invited names the inviter.

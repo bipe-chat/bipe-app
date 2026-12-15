@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-settings-icons
 date: 2026-11-07
 kind: improved
-platforms: [macos]
+platforms: [mac]
 refs: []
 ---
 

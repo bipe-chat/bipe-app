@@ -8,24 +8,6 @@ import Foundation
 import MatrixRustSDK
 import UIKit
 
-/// Type Person of the people specs: the name to show, the photo and the @. Never the Matrix ID (ADR 0013).
-struct Person: Identifiable, Equatable, Hashable {
-    var userId: String
-    /// People names: the saved contact name, else the real profile name, else the @, else bipe_person_no_name.
-    var displayName: String
-    var avatarUrl: String?
-    var handle: String?
-
-    init(userId: String, displayName: String?, avatarUrl: String? = nil, handle: String? = nil) {
-        self.userId = userId
-        self.displayName = BipeChatRowName.person(userID: userId, displayName: displayName, handle: handle)
-        self.avatarUrl = avatarUrl
-        self.handle = handle
-    }
-
-    var id: String { userId }
-}
-
 /// People and profiles for one account (bipe-chat/bipe#568): profiles with their @, the block list,
 /// company accounts and seals, and the DM with a person. Screens share one instance per account.
 @MainActor
@@ -285,9 +267,7 @@ final class PeopleService: ObservableObject {
 
     /// The person's cross-signing identity for the trust facts (ADR 0074). nil: the SDK could not read it.
     func trustIdentity(_ userId: String) async -> BipeTrustSources.Identity? {
-        guard let identity = try? await session.client.encryption().userIdentity(userId: userId, fallbackToServer: true) else { return nil }
-        return BipeTrustSources.Identity(masterKey: identity.masterKey(), isVerified: identity.isVerified(),
-                                         hasVerificationViolation: identity.hasVerificationViolation())
+        await PersonTrust.identity(client: session.client, userId: userId)
     }
 
     // MARK: - DMs (ADR 0141)
@@ -331,23 +311,12 @@ final class PeopleService: ObservableObject {
 
     /// reachNotice for a screen that holds a session and the API client but no PeopleService (group screens, #1299).
     static func reachNotice(session: AccountSession, api: BipeAPIClient) async -> String {
-        guard let status = try? await BipeAPIClient.withTokenRetry(accessToken: { session.accessToken() },
-                                                                   { (token: String) async throws(BipeAPIError) -> BipeReachStatus in
-            try await api.reach(accessToken: token)
-        }), status.isSpent else { return BipeStrings.errorGeneric }
-        return reachNotice(status)
+        await ReachNotice.load(api: api, accessToken: { session.accessToken() })
     }
 
     /// bipe_reach_limit_body with resets_at as a local date and time, then the step of raise_by.
     static func reachNotice(_ status: BipeReachStatus) -> String {
-        var text = status.resetsAt.map { BipeStrings.reachLimitBody($0.formatted(date: .abbreviated, time: .shortened)) }
-            ?? BipeStrings.reachLimitBodyNone
-        switch status.raiseBy {
-        case .verify: text += " " + BipeStrings.accountStatusRaiseVerify
-        case .wait: text += " " + BipeStrings.accountStatusRaiseWait
-        case nil: break
-        }
-        return text
+        ReachNotice.text(status)
     }
 }
 
@@ -366,19 +335,6 @@ enum PeopleError: Error {
     case inviteRefused
     /// M_LIMIT_EXCEEDED on a new DM (bipe-chat/bipe#846). Show PeopleService.reachNotice.
     case limitExceeded
-}
-
-final class IgnoredUsersStream: IgnoredUsersListener {
-    let updates: AsyncStream<[String]>
-    private let continuation: AsyncStream<[String]>.Continuation
-
-    init() {
-        (updates, continuation) = AsyncStream.makeStream()
-    }
-
-    func call(ignoredUserIds: [String]) {
-        continuation.yield(ignoredUserIds)
-    }
 }
 
 /// The people screens a navigation stack can push.

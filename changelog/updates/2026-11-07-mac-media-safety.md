@@ -2,7 +2,7 @@
 id: 2026-11-07-mac-media-safety
 date: 2026-11-07
 kind: fixed
-platforms: [macos]
+platforms: [mac]
 refs: [bipe#1018, bipe#1162, bipe#1164]
 ---
 

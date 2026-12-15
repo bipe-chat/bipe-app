@@ -48,9 +48,17 @@ final class MacAccount: ObservableObject {
     private(set) var client: Client?
     private var sync: SyncService?
     let api = BipeAPIClient(baseURL: URL(string: "https://api.bipe.net.br")!)
+    /// Spec group-link: the link this Mac made, per room ID, for this session only. A bearer secret: never logged.
+    var groupLinkURLs: [String: (id: String, url: URL)] = [:]
     private(set) lazy var requests = MacChatRequests(api: api)
     let drafts = MacDrafts()
     let media = MacMedia()
+    /// Spec block-person: the account's ignored users, for the DM block bar.
+    let blocked = MacBlockedUsers()
+    /// Spec chat-search recent: the last queries that opened a result, per account. Set once the user ID is known.
+    @Published private(set) var recentSearches: RecentSearches?
+    /// Spec chat-search openMessage: the message the chat of that room scrolls to when it opens.
+    @Published var messageFocus: MacMessageFocus?
     private let vault: MacSessionVault
     private var savedUserID: String?
     private var openID: BipeOpenIDTokens?
@@ -100,6 +108,7 @@ final class MacAccount: ObservableObject {
 
     func retry() {
         media.reset()
+        blocked.reset()
         loginTask?.cancel()
         refreshTask?.cancel()
         roomList.reset()
@@ -190,9 +199,13 @@ final class MacAccount: ObservableObject {
             reader.cancel()
             if attempt == current { refreshTask?.cancel() }
         }
+        // The static OAuth client of the Mac app (bipe-chat/bipe#914): MAS closes dynamic registration. Same ID as
+        // bipe-infra ess/bipe-security.yaml.
+        let clientID = "01M70XR40N4X4KXSV2XZKJ6PCC"
         let oauth = OAuthConfiguration(clientName: "Bipe (Mac)", redirectUri: "chat.bipe.app.mac:/callback",
-                                       clientUri: "https://bipe.chat", logoUri: nil, tosUri: nil,
-                                       policyUri: nil, staticRegistrations: [:])
+                                       clientUri: "https://bipe.chat", logoUri: nil, tosUri: nil, policyUri: nil,
+                                       staticRegistrations: ["https://account.bipe.net.br/": clientID,
+                                                             "https://matrix.bipe.net.br": clientID])
         try await client.newLoginWithQrCodeHandler(oauthConfiguration: oauth).generate(progressListener: progress)
         progress.finish()
         await reader.value
@@ -236,14 +249,14 @@ final class MacAccount: ObservableObject {
         let key = try vault.storeKey(create: !restoring)
         return try await Self.builder(data: paths.data, cache: paths.cache, key: key)
             .setSessionDelegate(sessionDelegate: delegate)
-            .userAgent(userAgent: "Bipe/Mac")
+            .userAgent(userAgent: MacModel.userAgent)
             .homeserverUrl(url: "https://matrix.bipe.net.br")
             .build()
     }
 
     /// Shared Matrix security policy: signed recipients, encrypted stores and local offline readiness.
     nonisolated static func builder(data: URL, cache: URL, key: Data) -> ClientBuilder {
-        ClientBuilder()
+        var builder = ClientBuilder()
             .sqliteStore(config: SqliteStoreBuilder(dataPath: data.path, cachePath: cache.path).key(key: key))
             .slidingSyncVersionBuilder(versionBuilder: .native)
             .autoEnableCrossSigning(autoEnableCrossSigning: true)
@@ -251,6 +264,18 @@ final class MacAccount: ObservableObject {
             .roomKeyRecipientStrategy(strategy: .identityBasedStrategy)
             .decryptionSettings(decryptionSettings: DecryptionSettings(senderDeviceTrustRequirement: .crossSignedOrLegacy))
             .backupDownloadStrategy(backupDownloadStrategy: .afterDecryptionFailure)
+        // Spec chat-search notes (bipe#671): the SDK's local message index in the account's data folder, which stays
+        // out of backups. It has the store key as its password, as on iOS.
+        if let index = searchIndexPath(data: data) {
+            builder = builder.withSearchIndexStore(path: index.path, password: key.base64EncodedString())
+        }
+        return builder
+    }
+
+    /// The folder of the local message search index, inside the account's data folder, made when missing.
+    nonisolated static func searchIndexPath(data: URL) -> URL? {
+        let index = data.appendingPathComponent("SearchIndex", isDirectory: true)
+        return (try? FileManager.default.createDirectory(at: index, withIntermediateDirectories: true)) != nil ? index : nil
     }
 
     nonisolated static func paths(folder: String, restoring: Bool = false, root: URL? = nil) throws -> (data: URL, cache: URL) {
@@ -282,7 +307,9 @@ final class MacAccount: ObservableObject {
         guard attempt == current else { throw CancellationError() }
         self.client = client
         media.attach(client)
+        blocked.attach(client)
         userId = try client.userId()
+        recentSearches = RecentSearches(userId: userId)
         displayName = BipeAccountLabels.label(for: userId)
         handle = BipeHandleCache.handle(for: userId)
         isCompany = BipeAccountLabels.isCompany(userId)
@@ -314,12 +341,38 @@ final class MacAccount: ObservableObject {
         phase = .signedIn
         onReady?()
         Task { await refreshProfile() }
-        try await roomList.attach(client: client, service: sync.roomListService(), ownUserID: userId)
+        // Spec chat-archive: the archive markers live in the account's data folder, which sign-out removes.
+        let archiveDirectory = (try? vault.load(userID: userId))
+            .flatMap { try? Self.paths(folder: $0.folder) }
+            .map { $0.data.appendingPathComponent("ChatArchives", isDirectory: true) }
+        try await roomList.attach(client: client, service: sync.roomListService(), ownUserID: userId,
+                                  archiveDirectory: archiveDirectory)
         guard attempt == current else { return }
+        // ADR 0291: this Mac's device entry, on link and on each start when a field changed. The drafts room that
+        // holds it stays out of the chat list.
+        let ownUserID = userId
+        Task { [weak self] in
+            if let room = await MacDeviceEntries.draftsRoom(client: client), self?.attempt == current {
+                self?.roomList.hide(roomID: room.id())
+            }
+            guard self?.attempt == current else { return }
+            await MacDeviceEntries.writeSelf(client: client, userId: ownUserID)
+        }
+        Task { await self.refreshNews() }
         try await requests.attach(client: client, service: sync.roomListService(), userID: userId,
                                   subscriptions: roomList.subscriptions) { [weak self] in
             try? self?.client?.session().accessToken
         }
+    }
+
+    /// Spec chat-list news room mark (bipe-chat/bipe#978): GET /v1/me/news names the account's news room, and the
+    /// shared NewsRoomCleanup takes it out of m.direct once. At connect and when the app comes to the front.
+    func refreshNews() async {
+        guard let client, !userId.isEmpty else { return }
+        let before = NewsRoomMark.roomId(for: userId)
+        await NewsRoomCleanup.applyOnce(client: client, userId: userId, api: api,
+                                        accessToken: { [weak self] in try? self?.client?.session().accessToken })
+        if NewsRoomMark.roomId(for: userId) != before { roomList.refresh() }
     }
 
     enum StartChatError: Error { case notFound }
@@ -422,6 +475,7 @@ final class MacAccount: ObservableObject {
 
     private func endSession() async {
         media.reset()
+        blocked.reset()
         attempt = UUID()
         loginTask?.cancel()
         refreshTask?.cancel()

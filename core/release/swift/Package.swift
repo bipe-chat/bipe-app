@@ -8,8 +8,8 @@
 // tools/core-release.test.mjs checks all three. A client adds this package and the product BipeCore.
 import PackageDescription
 
-let version = "0.1.4"
-let checksum = "fc427dfabdadca20028fdfcd5bd67a0bf7c64ea7103c8b6eb885586af6ac7820"
+let version = "0.1.17"
+let checksum = "837a4db6712620056e1fddff63541678a79d915cbb6df4b5efeebc810d615446"
 
 let package = Package(
     name: "BipeCore",

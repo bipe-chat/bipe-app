@@ -2,7 +2,7 @@
 id: 2026-11-08-mac-timeline-details
 date: 2026-11-08
 kind: improved
-platforms: [macos, ios]
+platforms: [mac, ios]
 refs: [bipe#1217, bipe#1162]
 ---
 
