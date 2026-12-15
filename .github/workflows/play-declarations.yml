@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional permission: APP-STORE-PERMISSION.md (AGPL section 7)
+# Copyright 2026 Bipe contributors
+
+# Play declarations that the Play Developer API takes (bipe-chat/bipe#1704). On demand only. Today: the Data safety
+# form (tools/play.mjs datasafety), built from the ## App Privacy table of bipe-shared product/appstore.md, the
+# table that feeds App Store Connect. It replaces the whole form. It changes no release and no listing, so it has
+# no launch gate. The run also proves the keyless Play access (Workload Identity Federation, bipe-chat/bipe#1685).
+# Variables: PLAY_WIF_PROVIDER and PLAY_SERVICE_ACCOUNT. The service account needs "Manage policy declarations"
+# on the app in the Play Console.
+
+name: play-declarations
+
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        description: Send the form to Play (off is a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-declarations
+  cancel-in-progress: false
+
+env:
+  STORE_APP_ID: chat.bipe.app
+
+jobs:
+  data-safety:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: store
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bipe-chat/bipe-shared
+          path: bipe-shared
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the form
+        env:
+          BIPE_SHARED: ${{ github.workspace }}/bipe-shared
+        run: node tools/play.mjs datasafety "$STORE_APP_ID" --dry-run
+      - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
+        if: inputs.send
+        id: play
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 3600s
+          create_credentials_file: false
+      - name: Send the form
+        if: inputs.send
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.play.outputs.access_token }}
+          BIPE_SHARED: ${{ github.workspace }}/bipe-shared
+        run: node tools/play.mjs datasafety "$STORE_APP_ID"

@@ -25,6 +25,11 @@
 //                                                        images deleteall and upload for phoneScreenshots
 //                                                        and featureGraphic, then commit. store-release.yml
 //                                                        runs it behind BIPE_STORE_LAUNCH.
+//   node tools/play.mjs datasafety <package> --dry-run   Builds the Data safety CSV from the ## App Privacy table of
+//                                                        bipe-shared product/appstore.md (tools/play-data-safety.mjs),
+//                                                        prints the answered rows and sends nothing.
+//   node tools/play.mjs datasafety <package>             Sends the CSV: applications.dataSafety (bipe-chat/bipe#1704).
+//                                                        play-declarations.yml runs it. It replaces the whole form.
 // Environment: PLAY_ACCESS_TOKEN (a short-lived OAuth token for the androidpublisher scope, from Workload
 // Identity Federation in CI, bipe-chat/bipe#1685), else PLAY_SERVICE_ACCOUNT_PATH (path of a service account
 // JSON key). The token wins when both are set. listing also reads
@@ -37,6 +42,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMain, REPO_ROOT } from './lib.mjs';
+import { dataSafetyCsv, sendDataSafety } from './play-data-safety.mjs';
 
 export const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3';
 export const UPLOAD_API = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3';
@@ -285,10 +291,10 @@ export async function sendListing(call, pkg, plan, { read = readFileSync } = {})
 }
 
 const PACKAGE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
-const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | upload <package> <aab> <track> | promote <package> <version-code> production [--fraction <f>] | listing <package> [--dry-run]';
+const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | upload <package> <aab> <track> | promote <package> <version-code> production [--fraction <f>] | listing <package> [--dry-run] | datasafety <package> [--dry-run]';
 
 async function main([cmd, pkg, a, b, ...rest]) {
-  if (!['check', 'upload', 'promote', 'listing'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
+  if (!['check', 'upload', 'promote', 'listing', 'datasafety'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
     console.error(USAGE);
     return 2;
   }
@@ -306,6 +312,26 @@ async function main([cmd, pkg, a, b, ...rest]) {
       return plan.problems.length ? 1 : 0;
     }
     await sendListing(client(await resolveToken()), pkg, plan);
+    return 0;
+  }
+  if (cmd === 'datasafety') {
+    if (a !== undefined && a !== '--dry-run') {
+      console.error(USAGE);
+      return 2;
+    }
+    const shared = resolve(process.env.BIPE_SHARED ?? join(REPO_ROOT, '../bipe-shared'));
+    const { parseAppstore } = await import(pathToFileURL(join(shared, 'tools/lib/appstore.mjs')).href);
+    const privacy = parseAppstore(readFileSync(join(shared, 'product/appstore.md'), 'utf8')).other['App Privacy'];
+    if (!privacy?.lead) throw new Error('bipe-shared product/appstore.md has no ## App Privacy section');
+    const csv = dataSafetyCsv(privacy.lead);
+    const answered = csv.split('\n').filter((l) => /,(true|false|https?:[^,]*|"?Invite[^,]*),[A-Z_]+,/.test(l));
+    console.log(`${pkg}: Data safety CSV has ${answered.length} answered rows`);
+    if (a === '--dry-run') {
+      console.log('dry run: nothing sent');
+      return 0;
+    }
+    await sendDataSafety(client(await resolveToken()), app(pkg), csv);
+    console.log(`${pkg}: Data safety sent`);
     return 0;
   }
   const call = client(await resolveToken());
