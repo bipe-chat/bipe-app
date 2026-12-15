@@ -19,9 +19,11 @@
 #   first 8 panels of the appstore.md screenshot table. It fails closed while bipe-web has no captures for a locale.
 #   The production promotion waits for it.
 # Secrets: DIST_CERT_P12 and DIST_CERT_PASSWORD (testflight.yml), ASC_KEY_P8, ANDROID_UPLOAD_KEYSTORE (base64),
-# ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON,
+# ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD,
 # REVIEW_INVITE_CODE (the App Review and Play review invite code), BIPE_ISSUES_TOKEN (reads the issues of
-# bipe-chat/bipe for the gate). Variables: ASC_KEY_ID, ASC_ISSUER_ID, STORE_FIREBASE_APP_ID,
+# bipe-chat/bipe for the gate). Play API access has no key (bipe-chat/bipe#1685): the jobs get a short-lived token
+# through Workload Identity Federation. Variables: PLAY_WIF_PROVIDER (the provider resource name), PLAY_SERVICE_ACCOUNT
+# (bipe-play-release@bipe-release.iam.gserviceaccount.com), ASC_KEY_ID, ASC_ISSUER_ID, STORE_FIREBASE_APP_ID,
 # STORE_FIREBASE_PROJECT_ID, STORE_FIREBASE_API_KEY, STORE_FIREBASE_SENDER_ID, BIPE_STORE_LAUNCH.
 name: store-release
 
@@ -158,6 +160,9 @@ jobs:
     needs: [build-number, play-listing]
     if: inputs.platforms != 'ios'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: store
     timeout-minutes: 60
     env:
@@ -179,14 +184,15 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          WIF_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
           FIREBASE_APP_ID: ${{ vars.STORE_FIREBASE_APP_ID }}
           FIREBASE_PROJECT_ID: ${{ vars.STORE_FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ vars.STORE_FIREBASE_API_KEY }}
           FIREBASE_SENDER_ID: ${{ vars.STORE_FIREBASE_SENDER_ID }}
         run: |
           missing=""
-          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD SERVICE_ACCOUNT FIREBASE_APP_ID FIREBASE_PROJECT_ID FIREBASE_API_KEY FIREBASE_SENDER_ID; do
+          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD WIF_PROVIDER WIF_ACCOUNT FIREBASE_APP_ID FIREBASE_PROJECT_ID FIREBASE_API_KEY FIREBASE_SENDER_ID; do
             [ -n "$(printenv "$name")" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
@@ -194,16 +200,25 @@ jobs:
             echo "::error::Not set:$missing (see the header of store-release.yml)."
             exit 1
           fi
-      - name: Write the service account key and the upload keystore
+      - name: Write the upload keystore
         env:
-          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
         run: |
           umask 077
-          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/play.json"
           printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
-          echo "PLAY_SERVICE_ACCOUNT_PATH=$RUNNER_TEMP/play.json" >> "$GITHUB_ENV"
+      - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
+        id: playcheck
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 3600s
+          create_credentials_file: false
       - name: Check the versionCode against Play
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.playcheck.outputs.access_token }}
         run: node tools/play.mjs check "$STORE_APP_ID" "$BUILD_NUMBER"
       - name: Build the signed AAB with the store IDs
         working-directory: android
@@ -233,22 +248,37 @@ jobs:
         with:
           name: store-aab
           path: android/app/build/outputs/bundle/playRelease/*.aab
+      - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
+        id: playupload
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 3600s
+          create_credentials_file: false
       - name: Upload to the internal track
         env:
+          PLAY_ACCESS_TOKEN: ${{ steps.playupload.outputs.access_token }}
           PLAY_RELEASE_NAME: ${{ needs.build-number.outputs.version }} (${{ needs.build-number.outputs.number }})
         run: node tools/play.mjs upload "$STORE_APP_ID" "$AAB" internal
       - name: Promote to production
         env:
+          PLAY_ACCESS_TOKEN: ${{ steps.playupload.outputs.access_token }}
           ROLLOUT: ${{ inputs.rollout }}
         run: node tools/play.mjs promote "$STORE_APP_ID" "$BUILD_NUMBER" production --fraction "$ROLLOUT"
-      - name: Remove the keys
+      - name: Remove the keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/play.json" "$RUNNER_TEMP/upload.keystore"
+        run: rm -f "$RUNNER_TEMP/upload.keystore"
 
   play-listing:
     needs: gate
     if: inputs.platforms != 'ios'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: store
     timeout-minutes: 30
     steps:
@@ -279,22 +309,19 @@ jobs:
           BIPE_SHARED: ${{ github.workspace }}/bipe-shared
           STORE_IMAGES: ${{ github.workspace }}/bipe-web/out/appstore
         run: node tools/play.mjs listing "$STORE_APP_ID" --dry-run
-      - name: Write the service account key
-        env:
-          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -z "$SERVICE_ACCOUNT" ]; then
-            echo "::error::Not set: PLAY_SERVICE_ACCOUNT_JSON (see the header of store-release.yml)."
-            exit 1
-          fi
-          umask 077
-          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/play.json"
-          echo "PLAY_SERVICE_ACCOUNT_PATH=$RUNNER_TEMP/play.json" >> "$GITHUB_ENV"
+      - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
+        id: play
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 3600s
+          create_credentials_file: false
       - name: Send the listing
         env:
+          PLAY_ACCESS_TOKEN: ${{ steps.play.outputs.access_token }}
           BIPE_SHARED: ${{ github.workspace }}/bipe-shared
           STORE_IMAGES: ${{ github.workspace }}/bipe-web/out/appstore
         run: node tools/play.mjs listing "$STORE_APP_ID"
-      - name: Remove the key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/play.json"
