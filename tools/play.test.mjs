@@ -8,7 +8,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, promote, rollout, sendListing, upload, API, SCOPE, UPLOAD_API } from './play.mjs';
+import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, promote, resolveToken, rollout, sendListing, upload, API, SCOPE, UPLOAD_API } from './play.mjs';
 
 const PKG = 'chat.bipe.app';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -53,6 +53,16 @@ function fakePlay(answers) {
 }
 
 const base = `${API}/applications/${PKG}`;
+
+test('play token: PLAY_ACCESS_TOKEN wins, the JSON key is the fallback, nothing set fails closed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'play-key-'));
+  const keyPath = join(dir, 'play.json');
+  writeFileSync(keyPath, JSON.stringify({ type: 'service_account', client_email: account.clientEmail, private_key: account.privateKey, token_uri: account.tokenUri }));
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ access_token: 'from-key' }) });
+  assert.equal(await resolveToken({ PLAY_ACCESS_TOKEN: 'from-wif', PLAY_SERVICE_ACCOUNT_PATH: keyPath }, fetchImpl), 'from-wif');
+  assert.equal(await resolveToken({ PLAY_SERVICE_ACCOUNT_PATH: keyPath }, fetchImpl), 'from-key');
+  await assert.rejects(resolveToken({}, fetchImpl), /PLAY_ACCESS_TOKEN/);
+});
 
 test('play check reads bundles and APKs of a throwaway edit and needs a higher versionCode', async () => {
   const answers = {

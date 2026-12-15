@@ -25,7 +25,9 @@
 //                                                        images deleteall and upload for phoneScreenshots
 //                                                        and featureGraphic, then commit. store-release.yml
 //                                                        runs it behind BIPE_STORE_LAUNCH.
-// Environment: PLAY_SERVICE_ACCOUNT_PATH (path of the service account JSON key). listing also reads
+// Environment: PLAY_ACCESS_TOKEN (a short-lived OAuth token for the androidpublisher scope, from Workload
+// Identity Federation in CI, bipe-chat/bipe#1685), else PLAY_SERVICE_ACCOUNT_PATH (path of a service account
+// JSON key). The token wins when both are set. listing also reads
 // BIPE_SHARED (bipe-shared clone, default ../bipe-shared) and STORE_IMAGES (the bipe-web output root
 // out/appstore, default ../bipe-web/out/appstore).
 // The script never prints the key or the token.
@@ -73,6 +75,13 @@ export async function accessToken(account, fetchImpl = fetch) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.access_token) throw new Error(`token request failed: ${res.status} ${json.error ?? ''}`.trim());
   return json.access_token;
+}
+
+/** The OAuth token for the Play API: PLAY_ACCESS_TOKEN when set, else a token minted from the JSON key. */
+export async function resolveToken(env = process.env, fetchImpl = fetch) {
+  if (env.PLAY_ACCESS_TOKEN) return env.PLAY_ACCESS_TOKEN;
+  if (!env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('Neither PLAY_ACCESS_TOKEN nor PLAY_SERVICE_ACCOUNT_PATH is set');
+  return accessToken(readServiceAccount(env.PLAY_SERVICE_ACCOUNT_PATH), fetchImpl);
 }
 
 export function client(token, fetchImpl = fetch) {
@@ -296,12 +305,10 @@ async function main([cmd, pkg, a, b, ...rest]) {
       console.log(plan.problems.length ? `dry run: ${plan.problems.length} problem(s) stop a real run` : 'dry run: nothing sent');
       return plan.problems.length ? 1 : 0;
     }
-    if (!process.env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('PLAY_SERVICE_ACCOUNT_PATH is not set');
-    await sendListing(client(await accessToken(readServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_PATH))), pkg, plan);
+    await sendListing(client(await resolveToken()), pkg, plan);
     return 0;
   }
-  if (!process.env.PLAY_SERVICE_ACCOUNT_PATH) throw new Error('PLAY_SERVICE_ACCOUNT_PATH is not set');
-  const call = client(await accessToken(readServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_PATH)));
+  const call = client(await resolveToken());
   if (cmd === 'check' && /^\d+$/.test(a ?? '')) {
     await check(call, pkg, Number(a));
     return 0;
