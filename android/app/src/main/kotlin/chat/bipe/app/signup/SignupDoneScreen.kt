@@ -49,6 +49,7 @@ import chat.bipe.app.BipeTheme
 import chat.bipe.app.account.AccountSession
 import chat.bipe.app.account.SignupOutcome
 import chat.bipe.app.common.BipeMarkShape
+import chat.bipe.shared.R
 import chat.bipe.shared.generated.BipeOnboarding
 import chat.bipe.shared.generated.BipeScreen
 import kotlinx.coroutines.CoroutineScope
@@ -58,14 +59,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
+import org.matrix.rustcomponents.sdk.MessageType
 import org.matrix.rustcomponents.sdk.RoomPreset
 import org.matrix.rustcomponents.sdk.RoomVisibility
+import org.matrix.rustcomponents.sdk.TextMessageContent
+import org.matrix.rustcomponents.sdk.messageEventContentNew
 
 /** Spec signup-done (bipe-shared product/screens/signup-done.json). */
 class SignupDoneModel(
     private val session: AccountSession,
     outcome: SignupOutcome,
     private val scope: CoroutineScope,
+    /** bipe_inviter_greeting. */
+    private val greeting: String,
     /** The room to open: a chat ID, or `null` for the chat list. */
     private val onContinue: (String?) -> Unit,
 ) {
@@ -76,6 +82,7 @@ class SignupDoneModel(
     val inviterUserId = outcome.inviterUserId
     val inviterHandle = outcome.inviterHandle
     private val groupRoomId = outcome.groupRoomId
+    private val sendsGreeting = outcome.sendsGreeting
     private var continued = false
 
     /** Action appear: the success line for a short moment, then continue. */
@@ -103,7 +110,20 @@ class SignupDoneModel(
         }
         val inviter = inviterUserId ?: return onContinue(null)
         _phase.value = Phase.OPENING_CHAT
-        scope.launch { onContinue(directChat(inviter)) }
+        scope.launch {
+            val roomId = directChat(inviter)
+            if (sendsGreeting && roomId != null) greet(roomId)
+            onContinue(roomId)
+        }
+    }
+
+    /** The hello of a second account to the account that invited it. The send queue keeps it until it goes out. */
+    private suspend fun greet(roomId: String) {
+        runCatching {
+            session.client.getRoom(roomId)?.timeline()?.use {
+                it.send(messageEventContentNew(MessageType.Text(TextMessageContent(greeting, null))))
+            }
+        }
     }
 
     /** The DM with the inviter: the existing one, else a new encrypted one that invites them. Never a second DM. */
@@ -127,7 +147,8 @@ class SignupDoneModel(
 @Composable
 fun SignupDoneScreen(session: AccountSession, outcome: SignupOutcome, onContinue: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    val model = remember(session) { SignupDoneModel(session, outcome, scope, onContinue) }
+    val greeting = stringResource(R.string.bipe_inviter_greeting)
+    val model = remember(session) { SignupDoneModel(session, outcome, scope, greeting, onContinue) }
     val phase by model.phase.collectAsState()
     val colors = BipeTheme.colors
     LaunchedEffect(model) { model.appear() }
