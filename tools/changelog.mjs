@@ -243,6 +243,16 @@ export function versionNotes(updates, buildList, which, { plain = false } = {}) 
   return releaseNotes(versioned, which, { plain });
 }
 
+/**
+ * The updates that are in no released build: the set "next" means (versionNotes). Bipe stamps no version, so an
+ * update is released when its build is. An update without a build counts as unreleased.
+ */
+export function unreleasedUpdates(root = REPO_ROOT) {
+  const loaded = loadBuilds(root);
+  const released = new Set(loaded.list.filter((b) => b.released).map((b) => b.build));
+  return resolveBuilds(root, localUpdates(root), loaded).filter((u) => u.build === undefined || !released.has(u.build));
+}
+
 // --- backfill ---------------------------------------------------------------------------------------------------
 
 export function kindOf(subject) {
