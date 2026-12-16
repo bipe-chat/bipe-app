@@ -571,9 +571,7 @@ struct SignupPinView: View {
                              message: confirm ? nil : BipeStrings.pinCreateBody(String(BipeRegistries.pinLength))) {
             ZStack {
                 // The system digit keyboard (spec: the fallback of the number pad). It brings delete and paste.
-                TextField("", text: Binding(get: { model.pin }, set: model.editPin))
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
+                PinEntryField(pin: { model.pin }, edit: model.editPin)
                     .focused($focused)
                     .opacity(0.02)
                     .accessibilityHidden(true)

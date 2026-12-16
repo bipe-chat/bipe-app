@@ -218,9 +218,7 @@ private struct RecoveryPinView: View {
             } else {
                 ZStack {
                     // The system digit keyboard brings delete and paste.
-                    TextField("", text: Binding(get: { model.pin }, set: model.editPin))
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
+                    PinEntryField(pin: { model.pin }, edit: model.editPin)
                         .focused($focused)
                         .opacity(0.02)
                         .accessibilityHidden(true)
