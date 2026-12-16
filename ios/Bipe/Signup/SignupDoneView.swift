@@ -20,6 +20,7 @@ final class SignupDoneModel: ObservableObject {
     let inviterHandle: String?
     /// Spec group-link-open: the group of a group link code, joined before the chat list shows.
     let groupRoomId: String?
+    private let sendsGreeting: Bool
     private let session: AccountSession
     private var continued = false
 
@@ -28,6 +29,7 @@ final class SignupDoneModel: ObservableObject {
         inviterUserId = outcome.inviterUserId
         inviterHandle = outcome.inviterHandle
         groupRoomId = outcome.groupRoomId
+        sendsGreeting = outcome.sendsGreeting
     }
 
     /// Action appear: the success line for a short moment, then continue.
@@ -47,7 +49,17 @@ final class SignupDoneModel: ObservableObject {
         }
         guard let inviterUserId else { return .some(nil) }
         phase = .openingChat
-        return .some(await directChat(with: inviterUserId))
+        let roomId = await directChat(with: inviterUserId)
+        if sendsGreeting, let roomId { await greet(in: roomId) }
+        return .some(roomId)
+    }
+
+    /// The hello of a second account to the account that invited it. The send queue keeps it until it goes out.
+    private func greet(in roomId: String) async {
+        guard let room = try? session.client.getRoom(roomId: roomId), let timeline = try? await room.timeline(),
+              let content = try? messageEventContentNew(msgtype: .text(content: TextMessageContent(body: BipeStrings.inviterGreeting, formatted: nil)))
+        else { return }
+        _ = try? await timeline.send(msg: content)
     }
 
     /// The DM with the inviter: the existing one, else a new encrypted one that invites them. Never a second DM.

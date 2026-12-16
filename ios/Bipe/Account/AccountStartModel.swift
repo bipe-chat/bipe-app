@@ -12,6 +12,8 @@ struct SignupOutcome: Equatable {
     var inviterHandle: String?
     /// A sign-up with a group link code (ADR 0184): the group the account was invited into.
     var groupRoomId: String?
+    /// The new account sends bipe_inviter_greeting to the inviter itself.
+    var sendsGreeting = false
 }
 
 private struct AccountStartupSnapshot: Sendable {

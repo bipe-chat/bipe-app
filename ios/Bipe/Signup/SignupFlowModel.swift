@@ -23,7 +23,7 @@ struct SignupStart: Equatable, Identifiable {
     var inviterHandle: String?
 
     var id: String { inviteId ?? code }
-    /// The account on screen made the invite: the sign-up has no inviter.
+    /// The account on screen made the invite: a personal sign-up says hello to it, a work account does not.
     var isOwnInvite: Bool { inviteId != nil }
 }
 
@@ -611,9 +611,13 @@ final class SignupFlowModel: ObservableObject {
             }
             createPhase = .done
             formPin = ""
-            // A sign-up from account-new has no inviter chat and no greeting: the inviter is an account on this phone.
-            let outcome = start?.isOwnInvite == true ? SignupOutcome()
-                : SignupOutcome(inviterUserId: inviterUserId, inviterHandle: invite?.inviterHandle, groupRoomId: groupRoomId)
+            // A sign-up from account-new: a personal account opens the chat with the account that made the invite and
+            // says hello there. A work account keeps its own contacts (ADR 0138 rule 1).
+            let outcome: SignupOutcome = if start?.isOwnInvite == true {
+                isCompany ? SignupOutcome() : SignupOutcome(inviterUserId: inviterUserId, sendsGreeting: true)
+            } else {
+                SignupOutcome(inviterUserId: inviterUserId, inviterHandle: invite?.inviterHandle, groupRoomId: groupRoomId)
+            }
             onSignedUp(session, outcome)
         } catch {
             createPhase = .failed

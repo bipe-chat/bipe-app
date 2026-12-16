@@ -56,7 +56,7 @@ data class SignupStart(
     val isCompany: Boolean = false,
     val inviterHandle: String? = null,
 ) {
-    /** The account on screen made the invite: the sign-up has no inviter. */
+    /** The account on screen made the invite: a personal sign-up says hello to it, a work account does not. */
     val isOwnInvite: Boolean get() = inviteId != null
     override fun toString(): String = "SignupStart(${inviteId ?: "link"})"
 }
@@ -605,8 +605,14 @@ class SignupFlowModel(
             }
             createPhase.value = CreatePhase.DONE
             formPin = ""
-            // A sign-up from account-new has no inviter chat and no greeting: the inviter is an account on this phone.
-            onSignedUp(session, if (start?.isOwnInvite == true) SignupOutcome(null, null) else SignupOutcome(inviterUserId, invite.value?.inviterHandle, groupRoomId))
+            // A sign-up from account-new: a personal account opens the chat with the account that made the invite and
+            // says hello there. A work account keeps its own contacts (ADR 0138 rule 1).
+            val outcome = when {
+                start?.isOwnInvite != true -> SignupOutcome(inviterUserId, invite.value?.inviterHandle, groupRoomId)
+                isCompany -> SignupOutcome(null, null)
+                else -> SignupOutcome(inviterUserId, null, sendsGreeting = true)
+            }
+            onSignedUp(session, outcome)
         } catch (error: Exception) {
             createPhase.value = CreatePhase.FAILED
             createError.value = CreateError.SignInFailed

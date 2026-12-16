@@ -35,7 +35,13 @@ import org.matrix.rustcomponents.sdk.Session
 
 /** What signup-done needs after a new account (spec signup-done). */
 /** [groupRoomId]: a sign-up with a group link code (ADR 0184), the group the account was invited into. */
-data class SignupOutcome(val inviterUserId: String?, val inviterHandle: String?, val groupRoomId: String? = null)
+data class SignupOutcome(
+    val inviterUserId: String?,
+    val inviterHandle: String?,
+    val groupRoomId: String? = null,
+    /** The new account sends bipe_inviter_greeting to the inviter itself. */
+    val sendsGreeting: Boolean = false,
+)
 
 /**
  * Spec account-start (bipe-shared product/screens/account-start.json).
