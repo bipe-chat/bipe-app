@@ -5,7 +5,7 @@
 #
 # What Bipe adds to the house Play release (store-release.yml, job play; michellzappa/factory
 # standards/release.md): the version (tools/version.mjs, ADR 0088) and the store push values.
-# It writes to $GITHUB_ENV. REPO_VARS holds the variables of the environment play-release as JSON.
+# It writes to $GITHUB_ENV. REPO_VARS holds the repository variables as JSON.
 set -euo pipefail
 
 props=""
@@ -18,7 +18,7 @@ for pair in bipeFirebaseAppId=STORE_FIREBASE_APP_ID bipeFirebaseProjectId=STORE_
 done
 if [ -n "$missing" ]; then
   # A store build without push must not reach Play.
-  echo "::error::Not set in the environment play-release:$missing"
+  echo "::error::Repository variables not set:$missing"
   exit 1
 fi
 
