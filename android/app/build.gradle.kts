@@ -61,16 +61,16 @@ android {
         }
     }
 
-    // Play upload key (bipe-chat/bipe#604): store-release.yml passes the keystore path with -PbipeUploadStoreFile and
-    // the passwords and alias as ORG_GRADLE_PROJECT_* variables from secrets, so they never show on a command line.
-    val uploadStoreFile = findProperty("bipeUploadStoreFile") as String?
+    // Play upload key (bipe-chat/bipe#604): the house Play release passes the keystore in UPLOAD_STORE_FILE and
+    // UPLOAD_STORE_PASSWORD (environment variables, so they never show on a command line).
+    val uploadStoreFile = providers.environmentVariable("UPLOAD_STORE_FILE").orNull
     signingConfigs {
         if (uploadStoreFile != null) {
             create("upload") {
                 storeFile = file(uploadStoreFile)
-                storePassword = findProperty("bipeUploadStorePassword") as String?
-                keyAlias = findProperty("bipeUploadKeyAlias") as String?
-                keyPassword = findProperty("bipeUploadKeyPassword") as String?
+                storePassword = providers.environmentVariable("UPLOAD_STORE_PASSWORD").get()
+                keyAlias = "upload"
+                keyPassword = storePassword
             }
         }
     }

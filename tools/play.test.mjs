@@ -8,7 +8,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, promote, resolveToken, rollout, sendListing, upload, API, SCOPE, UPLOAD_API } from './play.mjs';
+import { accessToken, assertion, check, client, highestVersionCode, listingPlan, printPlan, promote, resolveToken, rollout, sendListing, API, SCOPE, UPLOAD_API } from './play.mjs';
 
 const PKG = 'chat.bipe.app';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -94,41 +94,6 @@ test('play check of a new app with nothing uploaded accepts any versionCode', as
     [`DELETE ${base}/edits/E2`]: null,
   });
   assert.equal(await highestVersionCode(call, PKG), 0);
-});
-
-test('play upload sends the AAB, sets the internal track and commits', async () => {
-  const aab = Buffer.from('synthetic aab');
-  const { call, calls } = fakePlay({
-    [`POST ${base}/edits`]: { id: 'E3' },
-    [`POST ${UPLOAD_API}/applications/${PKG}/edits/E3/bundles?uploadType=media`]: { versionCode: 703, sha256: 'x' },
-    [`PUT ${base}/edits/E3/tracks/internal`]: {},
-    [`POST ${base}/edits/E3:commit`]: { id: 'E3' },
-  });
-  const log = console.log;
-  console.log = () => {};
-  try {
-    assert.equal(await upload(call, PKG, aab, 'internal', { releaseName: '26.10.2 (703)' }), 703);
-  } finally {
-    console.log = log;
-  }
-  assert.deepEqual(calls.map((c) => c.method), ['POST', 'POST', 'PUT', 'POST']);
-  assert.equal(calls[1].headers['Content-Type'], 'application/octet-stream');
-  assert.equal(calls[1].body, aab);
-  assert.deepEqual(JSON.parse(calls[2].body), {
-    track: 'internal',
-    releases: [{ name: '26.10.2 (703)', versionCodes: ['703'], status: 'completed' }],
-  });
-});
-
-test('play upload refuses tracks other than internal and discards a failed edit', async () => {
-  await assert.rejects(upload(fakePlay({}).call, PKG, Buffer.alloc(1), 'production'), /track production is not allowed/);
-  const { call, calls } = fakePlay({
-    [`POST ${base}/edits`]: { id: 'E4' },
-    [`DELETE ${base}/edits/E4`]: null,
-  });
-  await assert.rejects(upload(call, PKG, Buffer.alloc(1), 'internal'), /failed: 500/);
-  assert.equal(calls.at(-1).method, 'DELETE');
-  assert.ok(!calls.some((c) => c.url.endsWith(':commit')));
 });
 
 // Store listing (bipe-chat/bipe#457). Synthetic listing and images; the real text is checked in bipe-shared.
