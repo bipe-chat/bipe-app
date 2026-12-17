@@ -9,8 +9,6 @@
 //   node tools/play.mjs check <package> <version-code>   Fails unless <version-code> is higher than
 //                                                        every bundle and APK uploaded for <package>
 //                                                        (the fork's included). Changes nothing.
-//   node tools/play.mjs upload <package> <aab> <track>   Uploads the AAB to a new edit, puts it on
-//                                                        <track> (internal only) and commits the edit.
 //   node tools/play.mjs promote <package> <version-code> production [--fraction <f>]
 //                                                        Puts the release of <version-code> from the internal
 //                                                        track on production (ADR 0313), all users or a staged
@@ -49,7 +47,6 @@ export const UPLOAD_API = 'https://androidpublisher.googleapis.com/upload/androi
 export const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 // The switch goes to the internal track first (docs/client-switch-plan.md step 5). Other tracks are
 // rollout decisions (bipe-chat/bipe#605) and stay in the Play Console.
-export const TRACKS = ['internal'];
 // A promotion takes a release that is already on the internal track (ADR 0313).
 export const PROMOTE_FROM = 'internal';
 export const PROMOTE_TRACKS = ['production'];
@@ -136,24 +133,6 @@ export async function check(call, pkg, versionCode) {
     throw new Error(`versionCode ${versionCode} is not higher than ${highest}: raise "build" in version.json (tools/version.mjs)`);
   }
   return highest;
-}
-
-export async function upload(call, pkg, aab, track, { releaseName } = {}) {
-  if (!TRACKS.includes(track)) throw new Error(`track ${track} is not allowed here (only ${TRACKS.join(', ')})`);
-  const edit = await call('POST', `${app(pkg)}/edits`, { body: {} });
-  try {
-    const bundle = await call('POST', `${UPLOAD_API}/applications/${encodeURIComponent(pkg)}/edits/${edit.id}/bundles?uploadType=media`, { media: aab });
-    console.log(`${pkg}: uploaded versionCode ${bundle.versionCode}`);
-    await call('PUT', `${app(pkg)}/edits/${edit.id}/tracks/${track}`, {
-      body: { track, releases: [{ name: releaseName ?? String(bundle.versionCode), versionCodes: [String(bundle.versionCode)], status: 'completed' }] },
-    });
-    await call('POST', `${app(pkg)}/edits/${edit.id}:commit`);
-    console.log(`${pkg}: versionCode ${bundle.versionCode} on the ${track} track`);
-    return bundle.versionCode;
-  } catch (err) {
-    await call('DELETE', `${app(pkg)}/edits/${edit.id}`).catch(() => {});
-    throw err;
-  }
 }
 
 /** The status and fraction of a promoted release: everyone, or a staged rollout. */
@@ -307,10 +286,10 @@ export async function sendListing(call, pkg, plan, { read = readFileSync } = {})
 }
 
 const PACKAGE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
-const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | upload <package> <aab> <track> | promote <package> <version-code> production [--fraction <f>] | listing <package> [--dry-run] | datasafety <package> [--dry-run]';
+const USAGE = 'usage: node tools/play.mjs check <package> <version-code> | promote <package> <version-code> production [--fraction <f>] | listing <package> [--dry-run] | datasafety <package> [--dry-run]';
 
 async function main([cmd, pkg, a, b, ...rest]) {
-  if (!['check', 'upload', 'promote', 'listing', 'datasafety'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
+  if (!['check', 'promote', 'listing', 'datasafety'].includes(cmd) || !PACKAGE.test(pkg ?? '')) {
     console.error(USAGE);
     return 2;
   }
@@ -358,10 +337,6 @@ async function main([cmd, pkg, a, b, ...rest]) {
   if (cmd === 'promote' && /^\d+$/.test(a ?? '') && b) {
     const i = rest.indexOf('--fraction');
     await promote(call, pkg, Number(a), b, { fraction: i >= 0 ? rest[i + 1] : 1 });
-    return 0;
-  }
-  if (cmd === 'upload' && a && b) {
-    await upload(call, pkg, readFileSync(a), b, { releaseName: process.env.PLAY_RELEASE_NAME });
     return 0;
   }
   console.error(USAGE);

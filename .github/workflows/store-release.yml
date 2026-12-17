@@ -10,21 +10,22 @@
 #   job does not archive. It renders the iPhone store images, fills the App Store page from bipe-shared
 #   product/appstore.md, attaches the build, sets the review details with the reviewer invite code and submits
 #   the version to App Review (tools/asc.mjs appstore, input submit). The version releases on approval, phased.
-# - Android: AAB of chat.bipe.app (play flavour), signed with the Play upload key, uploaded through the Play
-#   Developer API to the internal track, then promoted to production (tools/play.mjs promote, input rollout).
-#   The versionCode must be above every uploaded one.
+# - Android: AAB of chat.bipe.app (play flavour), built, signed and uploaded to the internal track by the house
+#   workflow (job play; tools/play-prepare.sh), then promoted to production (tools/play.mjs promote, input rollout).
+#   With the input production false the run stops at internal testing. Play refuses a versionCode it already holds.
 # - Play listing (bipe-chat/bipe#457): title, short and full description from bipe-shared product/appstore.md and
 #   the phone panels and feature graphic from the bipe-web store image builder, in one edit (tools/play.mjs listing).
 #   The panels are built from the site's phone scenes, as on the App Store (MZ, 1 November 2026). Play takes the
 #   first 8 panels of the appstore.md screenshot table. It fails closed while bipe-web has no captures for a locale.
 #   The production promotion waits for it.
-# Secrets: DIST_CERT_P12 and DIST_CERT_PASSWORD (testflight.yml), ASC_KEY_P8, ANDROID_UPLOAD_KEYSTORE (base64),
-# ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD,
+# Secrets: DIST_CERT_P12 and DIST_CERT_PASSWORD (testflight.yml), ASC_KEY_P8,
 # REVIEW_INVITE_CODE (the App Review and Play review invite code), BIPE_ISSUES_TOKEN (reads the issues of
 # bipe-chat/bipe for the gate). Play API access has no key (bipe-chat/bipe#1685): the jobs get a short-lived token
 # through Workload Identity Federation. Variables: PLAY_WIF_PROVIDER (the provider resource name), PLAY_SERVICE_ACCOUNT
 # (bipe-play-release@bipe-release.iam.gserviceaccount.com), ASC_KEY_ID, ASC_ISSUER_ID, STORE_FIREBASE_APP_ID,
 # STORE_FIREBASE_PROJECT_ID, STORE_FIREBASE_API_KEY, STORE_FIREBASE_SENDER_ID, BIPE_STORE_LAUNCH.
+# The environment play-release (main only) holds the upload key (PLAY_UPLOAD_KEYSTORE_B64 and _PASSWORD, alias
+# upload). The variables it reads are the repository variables above.
 name: store-release
 
 on:
@@ -37,6 +38,10 @@ on:
         default: both
       submit:
         description: Submit the iOS version to App Review
+        type: boolean
+        default: true
+      production:
+        description: Send the Play listing and promote the Android build to production (false stops at internal testing)
         type: boolean
         default: true
       rollout:
@@ -157,125 +162,62 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
 
-  android:
-    needs: [build-number, play-listing]
+  # The house Android release (michellzappa/factory standards/release.md): it builds and signs the bundle, keeps it
+  # as the artifact play-bundle and uploads it to the internal track with no stored Play key. The upload key and the
+  # variables it reads are in the environment play-release.
+  play:
+    needs: [gate, build-number]
     if: inputs.platforms != 'ios'
+    permissions:
+      contents: read
+      id-token: write
+    uses: michellzappa/factory/.github/workflows/play-release.yml@main
+    # Named, not inherited: inherit passes nothing to another organisation's workflow.
+    secrets:
+      PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
+      PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+    with:
+      package: chat.bipe.app
+      name: bipe
+      java-version: '17'
+      variant: playRelease
+      prepare: tools/play-prepare.sh
+      track: internal
+
+  # Bipe's own step after the upload (ADR 0313): the same release, promoted from internal to production.
+  promote:
+    needs: [build-number, play, play-listing]
+    if: inputs.platforms != 'ios' && inputs.production
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     environment: store
-    timeout-minutes: 60
-    env:
-      BUILD_NUMBER: ${{ needs.build-number.outputs.number }}
-      VERSION_NAME: ${{ needs.build-number.outputs.version }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Check the secrets and variables
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
-          WIF_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          FIREBASE_APP_ID: ${{ vars.STORE_FIREBASE_APP_ID }}
-          FIREBASE_PROJECT_ID: ${{ vars.STORE_FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ vars.STORE_FIREBASE_API_KEY }}
-          FIREBASE_SENDER_ID: ${{ vars.STORE_FIREBASE_SENDER_ID }}
-        run: |
-          missing=""
-          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD WIF_PROVIDER WIF_ACCOUNT FIREBASE_APP_ID FIREBASE_PROJECT_ID FIREBASE_API_KEY FIREBASE_SENDER_ID; do
-            [ -n "$(printenv "$name")" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            # A store build without push or without the upload key must not reach Play.
-            echo "::error::Not set:$missing (see the header of store-release.yml)."
-            exit 1
-          fi
-      - name: Write the upload keystore
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-        run: |
-          umask 077
-          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
       - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
-        id: playcheck
+        id: play
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          access_token_lifetime: 3600s
           create_credentials_file: false
-      - name: Check the versionCode against Play
-        env:
-          PLAY_ACCESS_TOKEN: ${{ steps.playcheck.outputs.access_token }}
-        run: node tools/play.mjs check "$STORE_APP_ID" "$BUILD_NUMBER"
-      - name: Build the signed AAB with the store IDs
-        working-directory: android
-        env:
-          ORG_GRADLE_PROJECT_bipeUploadStorePassword: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_bipeUploadKeyAlias: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_bipeUploadKeyPassword: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          ORG_GRADLE_PROJECT_bipeFirebaseAppId: ${{ vars.STORE_FIREBASE_APP_ID }}
-          ORG_GRADLE_PROJECT_bipeFirebaseProjectId: ${{ vars.STORE_FIREBASE_PROJECT_ID }}
-          ORG_GRADLE_PROJECT_bipeFirebaseApiKey: ${{ vars.STORE_FIREBASE_API_KEY }}
-          ORG_GRADLE_PROJECT_bipeFirebaseSenderId: ${{ vars.STORE_FIREBASE_SENDER_ID }}
-        run: |
-          ./gradlew --no-daemon bundlePlayRelease \
-            -PbipeBuildNumber="$BUILD_NUMBER" -PbipeVersionName="$VERSION_NAME" -PbipeCommit="${{ needs.build-number.outputs.commit }}" \
-            -PbipeUploadStoreFile="$RUNNER_TEMP/upload.keystore"
-      - name: Check the AAB signature
-        run: |
-          aab=$(ls android/app/build/outputs/bundle/playRelease/*.aab)
-          signer=$(keytool -printcert -jarfile "$aab")
-          if [ -z "$signer" ] || printf '%s' "$signer" | grep -q "CN=Android Debug"; then
-            echo "::error::The AAB is not signed with the upload key."
-            exit 1
-          fi
-          echo "AAB=$aab" >> "$GITHUB_ENV"
-      # Play takes the first bundle of a new app only by hand in the Play Console: the artifact is that bundle.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: store-aab
-          path: android/app/build/outputs/bundle/playRelease/*.aab
-      - name: Play API token (Workload Identity Federation, bipe-chat/bipe#1685)
-        id: playupload
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
-          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          access_token_lifetime: 3600s
-          create_credentials_file: false
-      - name: Upload to the internal track
-        env:
-          PLAY_ACCESS_TOKEN: ${{ steps.playupload.outputs.access_token }}
-          PLAY_RELEASE_NAME: ${{ needs.build-number.outputs.version }} (${{ needs.build-number.outputs.number }})
-        run: node tools/play.mjs upload "$STORE_APP_ID" "$AAB" internal
       - name: Promote to production
         env:
-          PLAY_ACCESS_TOKEN: ${{ steps.playupload.outputs.access_token }}
+          PLAY_ACCESS_TOKEN: ${{ steps.play.outputs.access_token }}
+          BUILD_NUMBER: ${{ needs.build-number.outputs.number }}
           ROLLOUT: ${{ inputs.rollout }}
         run: node tools/play.mjs promote "$STORE_APP_ID" "$BUILD_NUMBER" production --fraction "$ROLLOUT"
-      - name: Remove the keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/upload.keystore"
 
   play-listing:
     needs: gate
-    if: inputs.platforms != 'ios'
+    if: inputs.platforms != 'ios' && inputs.production
     runs-on: ubuntu-latest
     permissions:
       contents: read
