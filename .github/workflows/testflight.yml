@@ -62,6 +62,8 @@ jobs:
       ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24

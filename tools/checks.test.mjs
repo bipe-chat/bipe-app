@@ -17,7 +17,7 @@ import { checkStrings, findLiterals, isUserText } from './strings.mjs';
 import { provenanceLine, issueLine } from './provenance.mjs';
 import { evaluate, flatNames, matchedTokens, parseCsv, tokenCounts } from './similarity.mjs';
 import { checkSdkVersion, projectPin, resolvedPin, catalogPin } from './sdk-version.mjs';
-import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, distribute, external, trimNotes, changelogNotes, externalNotes, WHATS_NEW_LIMIT, idSet, STORE, BETA, BENCH, BETA_TEXT } from './asc.mjs';
+import { exact, token, sameSerial, profileName, exportOptions, signing, certificates, storeIds, prepare, distribute, external, trimNotes, iosNotes, changelogNotes, externalNotes, WHATS_NEW_LIMIT, idSet, STORE, BETA, BENCH, BETA_TEXT } from './asc.mjs';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 function tree(files) {
@@ -820,13 +820,21 @@ test('asc trimNotes keeps the newest lines within the limit (bipe-chat/bipe#1630
   assert.equal(trimNotes('a\n\n  \nb', 10), 'a\nb');
 });
 
-test('asc external notes come from the changelog tool and fit the field (bipe-chat/bipe#1630)', () => {
-  const raw = changelogNotes();
-  assert.ok(raw.length > 0);
-  const notes = trimNotes(raw);
+test('asc tester notes keep only iOS updates, newest first across kinds (bipe-chat/bipe#1692)', () => {
+  const u = (id, date, kind, platforms, body) => ({ id, date, kind, platforms, body });
+  const notes = iosNotes([
+    u('2026-12-01-old-new', '2026-12-01', 'new', ['ios'], '**Old feature**'),
+    u('2026-12-01-mac', '2026-12-01', 'new', ['mac'], '**Mac only**'),
+    u('2026-12-10-fix', '2026-12-10', 'fixed', ['ios', 'android'], '**New fix** It works now.'),
+  ]);
+  assert.equal(notes, '• New fix. It works now.\n• Old feature.');
+  assert.ok(!/Mac only/.test(notes));
+});
+
+test('asc external notes come from the unreleased updates and fit the field (bipe-chat/bipe#1692)', () => {
+  const notes = externalNotes();
   assert.ok(notes.length > 0 && notes.length <= WHATS_NEW_LIMIT);
-  assert.equal(notes.split('\n')[0], raw.split('\n')[0]);
-  assert.equal(externalNotes(), notes);
+  assert.equal(notes, trimNotes(changelogNotes()) || BETA_TEXT.whatToTest);
 });
 
 test('asc beta set is the fork TestFlight app and is never changed', () => {
