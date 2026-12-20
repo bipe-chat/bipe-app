@@ -158,6 +158,9 @@ struct ChatListView: View {
         .groupHost(session: model.session, api: api, media: model.media, openChat: openChat, closeChat: closeDetail,
                    creatingGroup: $creatingGroup, deletingDm: $deletingDm, showingInvites: $showingInvites)
         .accessibilityIdentifier(BipeScreen.chatList.rawValue)
+        // Rating prompt (standards/ratings.md): the list shows again after a chat; a list error starts the quiet window.
+        .chatListRatingMoments(chatIsOpen: detail != nil,
+                               failed: model.readActionFailed || model.favouriteFailed || archive.failed || requests.error)
         .task {
             if scope != .grupos {
                 await handle.load()

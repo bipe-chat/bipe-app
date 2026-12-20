@@ -54,6 +54,10 @@ packages:
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
     exactVersion: 2.18.0
+  # Rating prompt (michellzappa/factory standards/ratings.md): the pacing engine and the StoreKit call. Pins in Package.resolved.
+  HouseKit:
+    url: https://github.com/michellzappa/housekit
+    exactVersion: 0.3.0
   BipeKit:
     path: BipeKit
   Phosphor:
@@ -180,6 +184,10 @@ targets:
         product: BipeKit
       - package: Phosphor
         product: Phosphor
+      - package: HouseKit
+        product: HouseKitCore
+      - package: HouseKit
+        product: HouseKitUI
       - target: BipeNotificationService
       - target: BipeShare
     scheme: {}

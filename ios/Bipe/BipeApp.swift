@@ -28,6 +28,8 @@ struct BipeApp: App {
         GovbrInbox.sweepInbox()
         // Spec app-colors: the stored palette before the first view.
         AppTheme.load()
+        // Rating prompt pacing (standards/ratings.md): the first launch stamp.
+        RatingPrompt.shared.noteLaunch()
         RoundedType.applyToBars()
     }
 

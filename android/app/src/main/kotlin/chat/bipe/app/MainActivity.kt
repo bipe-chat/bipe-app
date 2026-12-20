@@ -24,6 +24,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import chat.bipe.app.account.AccountStartModel
+import chat.bipe.app.rating.ChatRatingMoment
+import kotlinx.coroutines.Job
 import chat.bipe.app.people.PeopleLinks
 import chat.bipe.app.people.PeopleRoute
 import chat.bipe.app.tabs.AppTabsModel
@@ -43,6 +45,8 @@ class MainActivity : ComponentActivity() {
         get() = (application as BipeApplication).accountStart
 
     /** Spec language-region: on Android 8 to 12 the app applies its stored language itself. */
+    private var ratingJob: Job? = null
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
     }
@@ -195,12 +199,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as BipeApplication).activityVisible = true
+        // Rating prompt (standards/ratings.md): the sheet follows the settle delay, only while the activity is resumed.
+        ratingJob?.cancel()
+        ratingJob = (application as BipeApplication).scope.launch { ChatRatingMoment.launchWhenSettled(this@MainActivity) }
         accountStart.resume()
         LinkWebFlow.appResumed()
         // The signed lists (bipe-chat/bipe#645): fetch from the core when the last fetch is old.
         chat.bipe.shared.SignedLists.shared.appBecameActive()
         // Settings that follow the account (ADR 0273): another device's change shows when the phone comes to the front.
         chat.bipe.app.common.SyncedSettings.refresh(applicationContext)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ratingJob?.cancel()
+        ChatRatingMoment.activityPaused()
     }
 
     override fun onStop() {

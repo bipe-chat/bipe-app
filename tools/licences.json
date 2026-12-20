@@ -225,6 +225,14 @@
       "checked": "2026-11-03",
       "note": "Google Play Age Signals API, beta (ADR 0229, Play build only, a named exception next to ADR 0150). Closed source. Its POM (dl.google.com, version 0.0.4) names the Android Software Development Kit License and brings play-services-basement, play-services-tasks and play core-common under the same licence. Checked 2026-11-03."
     },
+    "com.google.android.play:review-ktx": {
+      "ecosystem": "gradle",
+      "licence": "LicenseRef-Android-SDK-License",
+      "scope": "play",
+      "source": "https://developer.android.com/guide/playcore/in-app-review",
+      "checked": "2026-12-20",
+      "note": "Google Play In-App Review, the native rating prompt (michellzappa/factory standards/ratings.md, bipe-chat/bipe#1707; Play build only, a named exception next to ADR 0150). Closed source, on Google's Maven repository. Its POM (dl.google.com, version 2.0.2, read 2026-12-20) names the Play Core Software Development Kit Terms of Service (https://developer.android.com/guide/playcore/license), which is Google's Android SDK licence family: recorded under the same LicenseRef as the other Play libraries. It brings com.google.android.play:review, play-services-basement and play-services-tasks under the same terms."
+    },
     "com.google.firebase:firebase-messaging": {
       "ecosystem": "gradle",
       "licence": "Apache-2.0",
@@ -282,6 +290,22 @@
       "source": "https://github.com/scinfu/SwiftSoup",
       "checked": "2026-10-27",
       "copyright": "Copyright (c) 2009-2025 Jonathan Hedley <https://jsoup.org/>\nCopyright (c) 2016-2025 Nabil Chatbi (Swift port)"
+    },
+    "housekit": {
+      "ecosystem": "swiftpm",
+      "licence": "MIT",
+      "source": "https://github.com/michellzappa/housekit",
+      "checked": "2026-12-20",
+      "copyright": "Copyright (c) 2026 Tessellate contributors",
+      "note": "House rating prompt (michellzappa/factory standards/ratings.md): the products HouseKitCore (pacing engine) and HouseKitUI (StoreKit call). Pinned at 0.3.0. LICENSE read 20 December 2026."
+    },
+    "sparkle": {
+      "ecosystem": "swiftpm",
+      "platforms": [],
+      "licence": "MIT",
+      "source": "https://github.com/sparkle-project/Sparkle",
+      "checked": "2026-12-20",
+      "note": "Not in the app. The Package.swift of HouseKit names it for its HouseKitSparkle product, so SwiftPM resolves and pins it. Bipe links only HouseKitCore and HouseKitUI, which do not depend on it. platforms is empty, so the open source licences screen does not list it. Sparkle LICENSE is MIT with notices of bundled BSD-style code (read 20 December 2026)."
     },
     "org.jsoup:jsoup": {
       "ecosystem": "gradle",

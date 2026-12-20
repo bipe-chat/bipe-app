@@ -120,6 +120,10 @@
       "licence": "LicenseRef-Android-SDK-License"
     },
     {
+      "name": "com.google.android.play:review-ktx",
+      "licence": "LicenseRef-Android-SDK-License"
+    },
+    {
       "name": "com.google.firebase:firebase-messaging",
       "licence": "Apache-2.0"
     },

@@ -14,7 +14,7 @@ const registry = JSON.parse(readFileSync(new URL('./swiftpm-assets.json', import
 const resolved = JSON.parse(readFileSync(new URL('../ios/Package.resolved', import.meta.url)));
 
 test('SwiftPM prefetch has exact package pins and only the needed platform archives', () => {
-  assert.equal(artifactsFor(registry, resolved, 'ios').length, 3);
+  assert.equal(artifactsFor(registry, resolved, 'ios').length, 4);
   assert.deepEqual(artifactsFor(registry, resolved, 'macos').map((value) => value.identity), ['matrix-rust-components-swift']);
   const stale = structuredClone(registry);
   stale.artifacts[0].version = '0.0.0';
