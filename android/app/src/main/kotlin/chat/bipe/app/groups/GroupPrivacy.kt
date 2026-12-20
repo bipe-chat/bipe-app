@@ -61,28 +61,20 @@ import org.matrix.rustcomponents.sdk.JoinRule
 import org.matrix.rustcomponents.sdk.KnockRequest
 import org.matrix.rustcomponents.sdk.KnockRequestsListener
 import org.matrix.rustcomponents.sdk.Room
-import org.matrix.rustcomponents.sdk.RoomHistoryVisibility
 import org.matrix.rustcomponents.sdk.TaskHandle
 import uniffi.ruma_events.StateEventType
 
-/** Spec group-privacy (bipe-chat/bipe#772): who can join, older messages for new members, requests to join. */
+/** Spec group-privacy (bipe-chat/bipe#772): who can join and requests to join. No choice about older messages (bipe-chat/bipe#1069). */
 class GroupPrivacyModel(private val session: AccountSession, private val roomId: String, private val scope: CoroutineScope) {
     enum class Join(val title: Int) {
         INVITE(R.string.bipe_group_privacy_join_invite),
         KNOCK(R.string.bipe_group_privacy_join_knock),
     }
 
-    enum class History(val title: Int) {
-        JOINED(R.string.bipe_group_privacy_history_joined),
-        SHARED(R.string.bipe_group_privacy_history_shared),
-    }
-
     data class State(
         val join: Join? = null,
-        val history: History? = null,
         val requests: List<KnockRequest> = emptyList(),
         val canChangeJoin: Boolean = false,
-        val canChangeHistory: Boolean = false,
         val canInvite: Boolean = false,
         /** Null until the room state is read. */
         val publicationOnly: Boolean? = null,
@@ -106,18 +98,12 @@ class GroupPrivacyModel(private val session: AccountSession, private val roomId:
                     is JoinRule.Knock -> Join.KNOCK
                     else -> null
                 }
-                val history = when (info.historyVisibility) {
-                    RoomHistoryVisibility.Joined -> History.JOINED
-                    RoomHistoryVisibility.Shared -> History.SHARED
-                    else -> null
-                }
-                _state.update { it.copy(join = join, history = history) }
+                _state.update { it.copy(join = join) }
             }
             runCatching { room.getPowerLevels() }.getOrNull()?.let { levels ->
                 _state.update {
                     it.copy(
                         canChangeJoin = levels.canOwnUserSendState(StateEventType.RoomJoinRules),
-                        canChangeHistory = levels.canOwnUserSendState(StateEventType.RoomHistoryVisibility),
                         canInvite = levels.canOwnUserInvite(),
                         canChangePublicationOnly = levels.canOwnUserSendState(StateEventType.RoomPowerLevels),
                     )
@@ -149,17 +135,6 @@ class GroupPrivacyModel(private val session: AccountSession, private val roomId:
         scope.launch {
             runCatching { room.updateJoinRules(if (value == Join.INVITE) JoinRule.Invite else JoinRule.Knock) }
                 .onSuccess { _state.update { it.copy(join = value) } }
-                .onFailure { _state.update { it.copy(failed = true) } }
-        }
-    }
-
-    /** Action setHistory. */
-    fun setHistory(value: History) {
-        val room = room() ?: return
-        if (value == _state.value.history) return
-        scope.launch {
-            runCatching { room.updateHistoryVisibility(if (value == History.JOINED) RoomHistoryVisibility.Joined else RoomHistoryVisibility.Shared) }
-                .onSuccess { _state.update { it.copy(history = value) } }
                 .onFailure { _state.update { it.copy(failed = true) } }
         }
     }
@@ -210,11 +185,6 @@ fun GroupPrivacyScreen(session: AccountSession, media: MediaLoader, roomId: Stri
             GroupPrivacyModel.Join.entries.forEach { value ->
                 ChoiceRow(stringResource(value.title), state.join == value, state.canChangeJoin) { model.setJoin(value) }
             }
-            GroupSectionHeader(stringResource(R.string.bipe_group_privacy_history))
-            GroupPrivacyModel.History.entries.forEach { value ->
-                ChoiceRow(stringResource(value.title), state.history == value, state.canChangeHistory) { model.setHistory(value) }
-            }
-            GroupFooter(stringResource(R.string.bipe_group_privacy_history_footer))
             state.publicationOnly?.let { publicationOnly ->
                 Row(
                     modifier = Modifier

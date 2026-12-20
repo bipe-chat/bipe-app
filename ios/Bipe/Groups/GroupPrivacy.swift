@@ -21,7 +21,7 @@ final class KnockRequestsStream: KnockRequestsListener {
     }
 }
 
-/// Spec group-privacy (bipe#772): who can join, older messages for new members, requests to join.
+/// Spec group-privacy (bipe#772): who can join and requests to join. No choice about older messages (bipe#1069).
 @MainActor
 final class GroupPrivacyModel: ObservableObject {
     enum Join: String, CaseIterable {
@@ -38,25 +38,9 @@ final class GroupPrivacyModel: ObservableObject {
         var rule: JoinRule { self == .invite ? .invite : .knock }
     }
 
-    enum History: String, CaseIterable {
-        case joined
-        case shared
-
-        var title: String {
-            switch self {
-            case .joined: BipeStrings.groupPrivacyHistoryJoined
-            case .shared: BipeStrings.groupPrivacyHistoryShared
-            }
-        }
-
-        var visibility: RoomHistoryVisibility { self == .joined ? .joined : .shared }
-    }
-
     @Published private(set) var join: Join?
-    @Published private(set) var history: History?
     @Published private(set) var requests: [KnockRequest] = []
     @Published private(set) var canChangeJoin = false
-    @Published private(set) var canChangeHistory = false
     @Published private(set) var canInvite = false
     /// nil until the room state is read.
     @Published private(set) var publicationOnly: Bool?
@@ -97,15 +81,9 @@ final class GroupPrivacyModel: ObservableObject {
             case .knock?: join = .knock
             default: join = nil
             }
-            switch info.historyVisibility {
-            case .joined: history = .joined
-            case .shared: history = .shared
-            default: history = nil
-            }
         }
         if let levels = try? await room.getPowerLevels() {
             canChangeJoin = levels.canOwnUserSendState(stateEvent: .roomJoinRules)
-            canChangeHistory = levels.canOwnUserSendState(stateEvent: .roomHistoryVisibility)
             canInvite = levels.canOwnUserInvite()
             canChangePublicationOnly = levels.canOwnUserSendState(stateEvent: .roomPowerLevels)
         }
@@ -119,17 +97,6 @@ final class GroupPrivacyModel: ObservableObject {
         do {
             try await room.updateJoinRules(newRule: value.rule)
             join = value
-        } catch {
-            failed = true
-        }
-    }
-
-    /// Action setHistory.
-    func setHistory(_ value: History) async {
-        guard let room, value != history else { return }
-        do {
-            try await room.updateHistoryVisibility(visibility: value.visibility)
-            history = value
         } catch {
             failed = true
         }
@@ -182,16 +149,6 @@ struct GroupPrivacyView: View {
                 }
             } header: {
                 Text(BipeStrings.groupPrivacyJoin)
-            }
-            Section {
-                ForEach(GroupPrivacyModel.History.allCases, id: \.self) { value in
-                    choiceRow(value.title, selected: model.history == value) { Task { await model.setHistory(value) } }
-                        .disabled(!model.canChangeHistory)
-                }
-            } header: {
-                Text(BipeStrings.groupPrivacyHistory)
-            } footer: {
-                Text(BipeStrings.groupPrivacyHistoryFooter)
             }
             if let publicationOnly = model.publicationOnly {
                 Section {

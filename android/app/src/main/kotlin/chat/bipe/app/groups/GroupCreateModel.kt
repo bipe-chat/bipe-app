@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
+import org.matrix.rustcomponents.sdk.RoomHistoryVisibility
 import org.matrix.rustcomponents.sdk.RoomNotificationMode
 import org.matrix.rustcomponents.sdk.RoomPreset
 import org.matrix.rustcomponents.sdk.RoomVisibility
@@ -101,6 +102,8 @@ class GroupCreateModel(
                         invite = null,
                         avatar = avatar,
                         powerLevelContentOverride = GroupPeople.newGroupPowerLevels(),
+                        // A new member sees messages from the join on (bipe-chat/bipe#1069).
+                        historyVisibilityOverride = RoomHistoryVisibility.Joined,
                     ),
                 )
                 // The room reaches the store with the next sync.

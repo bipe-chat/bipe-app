@@ -5302,14 +5302,6 @@ public enum BipeStrings {
 
     public static var groupPrivacyJoinKnock: String { NSLocalizedString("bipe_group_privacy_join_knock", tableName: "Bipe", bundle: .module, comment: "") }
 
-    public static var groupPrivacyHistory: String { NSLocalizedString("bipe_group_privacy_history", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupPrivacyHistoryJoined: String { NSLocalizedString("bipe_group_privacy_history_joined", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupPrivacyHistoryShared: String { NSLocalizedString("bipe_group_privacy_history_shared", tableName: "Bipe", bundle: .module, comment: "") }
-
-    public static var groupPrivacyHistoryFooter: String { NSLocalizedString("bipe_group_privacy_history_footer", tableName: "Bipe", bundle: .module, comment: "") }
-
     public static var groupPublicationOnlyTitle: String { NSLocalizedString("bipe_group_publication_only_title", tableName: "Bipe", bundle: .module, comment: "") }
 
     public static var groupPublicationOnlyFooter: String { NSLocalizedString("bipe_group_publication_only_footer", tableName: "Bipe", bundle: .module, comment: "") }
