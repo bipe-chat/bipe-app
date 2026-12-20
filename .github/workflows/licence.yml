@@ -58,6 +58,8 @@ jobs:
       - run: node tools/deny-list.mjs
       # Release builds have no developer options and no unlock gesture (bipe-chat/bipe#432).
       - run: node tools/release-gate.mjs
+      # Only a RatingPrompt file calls a platform review API (michellzappa/factory standards/ratings.md, bipe-chat/bipe#1707).
+      - run: node vendor/factory/ratings.mjs --check
 
   licences:
     runs-on: ubuntu-latest

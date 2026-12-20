@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import chat.bipe.shared.api.claimWebRecords
 import chat.bipe.app.common.BipeToasts
+import chat.bipe.app.rating.ChatRatingMoment
 import chat.bipe.app.business.ShopClaims
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -198,6 +199,8 @@ fun HomeScreen(
     val alertNotice by recoveryAlert.notice.collectAsState()
     val phoneNotice = remember(session) { PhoneConfirmNoticeModel(context.applicationContext, api, session, scope) }
     var openRoomId by rememberSaveable { mutableStateOf(initialRoomId) }
+    // Rating prompt (standards/ratings.md): the list shows again after a chat, or a chat opens over the list.
+    LaunchedEffect(openRoomId) { if (openRoomId == null) ChatRatingMoment.listShown() else ChatRatingMoment.chatOpened() }
     // Spec chat-search openMessage (bipe-chat/bipe#671): the message the opened chat scrolls to.
     var focusEventId by rememberSaveable { mutableStateOf<String?>(null) }
     /** Spec chat-row-actions sendMedia: the chat that opens with the photo picker. */
@@ -650,6 +653,10 @@ fun ChatListScreen(
     val groupInvites = requests?.groupInvites?.collectAsState()?.value.orEmpty()
     val pending = requests?.pending?.collectAsState()?.value.orEmpty()
     val requestsError = requests?.error?.collectAsState()?.value == true
+    // Rating prompt (standards/ratings.md): a list error starts the quiet window.
+    LaunchedEffect(archiveFailed || readFailed || favouriteFailed || requestsError) {
+        if (archiveFailed || readFailed || favouriteFailed || requestsError) ChatRatingMoment.errorShown()
+    }
     val rowCount = requestList.count { it.roomId !in pending }
     val invites = groupInvites.filter { it.roomId !in pending }
     Surface(modifier = Modifier.fillMaxSize().testTag(BipeScreen.CHAT_LIST.id), color = colors.surfaceBase) {

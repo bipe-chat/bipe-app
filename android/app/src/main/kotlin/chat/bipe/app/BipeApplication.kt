@@ -84,6 +84,8 @@ class BipeApplication : Application() {
         // Spec read-receipts: the delivered acks and the read receipts switch on this phone.
         chat.bipe.app.timeline.DeliveredLog.init(this)
         chat.bipe.app.timeline.ReadReceiptSetting.init(this)
+        // Rating prompt pacing (standards/ratings.md): the first launch stamp.
+        chat.bipe.app.rating.ChatRatingMoment.init(this)
         // Before any SDK call. On Android, initPlatform is the only place where the SDK sets up rustls-platform-verifier:
         // without it the first HTTPS request (the login) panics, and Kotlin gets InternalException. It also sends SDK
         // warnings, errors and panics to logcat, in debug builds only (bipe-chat/bipe#1122): a release build writes no SDK

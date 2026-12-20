@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Build
 import chat.bipe.app.account.AccountSession
 import chat.bipe.app.common.InviterGreetings
+import chat.bipe.app.rating.ChatRatingMoment
 import chat.bipe.app.common.applyDiff
 import chat.bipe.app.common.serverRoomState
 import chat.bipe.shared.BipeGroupPublication
@@ -353,6 +354,9 @@ class ChatTimelineModel(
     var timeline: Timeline? = null
         private set
     private val items = mutableListOf<TimelineItem>()
+    /** Row IDs of own messages that showed sending or failed in this life of the model ([noteSendOutcomes]). */
+    private val sendingIds = mutableSetOf<String>()
+    private val failedSendIds = mutableSetOf<String>()
     private var handle: TaskHandle? = null
     private var typingHandle: TaskHandle? = null
     private var factsJob: Job? = null
@@ -388,6 +392,8 @@ class ChatTimelineModel(
         acceptsMenuActions = true
         if (started) return
         started = true
+        // Rating prompt: a sheet that waits for its settle delay never lands over a chat that just opened.
+        ChatRatingMoment.chatOpened()
         scope.launch {
             val room = runCatching { session.client.getRoom(roomId) }.getOrNull() ?: return@launch
             this@ChatTimelineModel.room = room
@@ -1412,6 +1418,7 @@ class ChatTimelineModel(
         val built = TimelineRowBuilder.rows(items, facts, strings)
         _rows.value = built.rows
         _messages.value = built.rows.mapNotNull { it.message }
+        noteSendOutcomes(_messages.value)
         if (built.hitStart) _reachedStart.value = true
         _inviterHint.value?.let { hint ->
             val messages = built.rows.mapNotNull { it.message }
@@ -1636,7 +1643,30 @@ class ChatTimelineModel(
         }
     }
 
+    /**
+     * Rating prompt (standards/ratings.md): an own message of this device that went from sending to sent is a
+     * satisfaction candidate, and one that failed starts the quiet window. Messages that load from the server never
+     * show sending, so history gives no event.
+     */
+    private fun noteSendOutcomes(messages: List<TimelineMessage>) {
+        for (message in messages) {
+            if (!message.isOwn) continue
+            when (message.sendState) {
+                TimelineMessage.SendState.SENDING -> sendingIds.add(message.id)
+                TimelineMessage.SendState.FAILED -> {
+                    sendingIds.remove(message.id)
+                    if (failedSendIds.add(message.id)) ChatRatingMoment.sendFailed()
+                }
+                TimelineMessage.SendState.SENT -> {
+                    failedSendIds.remove(message.id)
+                    if (sendingIds.remove(message.id)) ChatRatingMoment.messageSent()
+                }
+            }
+        }
+    }
+
     private fun show(notice: TimelineNotice, arg: String? = null) {
+        if (notice in FAILURE_NOTICES) ChatRatingMoment.errorShown()
         _ui.update { it.copy(notice = notice, noticeArg = arg) }
         noticeJob?.cancel()
         noticeJob = scope.launch {
@@ -1646,6 +1676,13 @@ class ChatTimelineModel(
     }
 
     private companion object {
+        /** The notices that tell the person an action failed. They start the quiet window of the rating prompt. */
+        val FAILURE_NOTICES = setOf(
+            TimelineNotice.PIN_FAILED, TimelineNotice.STICKER_SAVE_FAILED, TimelineNotice.REACTION_FAILED,
+            TimelineNotice.EDIT_FAILED, TimelineNotice.DELETE_FAILED, TimelineNotice.INVITE_AGAIN_FAILED,
+            TimelineNotice.KEEP_FAILED, TimelineNotice.FORWARD_FAILED, TimelineNotice.SELECTION_DELETE_FAILED,
+            TimelineNotice.JUMP_FAILED, TimelineNotice.FEED_POST_FAILED,
+        )
         const val HISTORY_PAGE: UShort = 20u
         /** Spec chat-timeline dayFocus: the events the day view loads around the first event of the day. */
         const val DAY_CONTEXT_EVENTS: UShort = 40u

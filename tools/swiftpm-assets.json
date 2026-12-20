@@ -24,6 +24,14 @@
       "filename": "RustLiveKitUniFFI.xcframework.zip",
       "sha256": "8db93e8ccd9f22263c39855808da48a4d6b5d620d8f6e43ab4501ede847b23eb",
       "platforms": ["ios"]
+    },
+    {
+      "identity": "sparkle",
+      "repository": "sparkle-project/Sparkle",
+      "version": "2.11.0",
+      "filename": "Sparkle-for-Swift-Package-Manager.zip",
+      "sha256": "f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15",
+      "platforms": ["ios"]
     }
   ]
 }

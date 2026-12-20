@@ -138,6 +138,17 @@ enum TimelineNotice: Equatable {
     /// Spec composer send (bipe-chat/bipe#1260): the public copy failed, so nothing was sent.
     case feedPostFailed(String)
 
+    /// A notice that tells the person an action failed. It starts the quiet window of the rating prompt.
+    var isFailure: Bool {
+        switch self {
+        case .reactionFailed, .editFailed, .pinFailed, .deleteFailed, .inviteAgainFailed, .keepFailed, .forwardFailed,
+             .selectionDeleteFailed, .stickerSaveFailed, .jumpFailed, .feedPostFailed:
+            true
+        case .copied, .reported, .keepLimit, .forwarded, .selectionForwarded, .selectionLimit, .stickerSaved, .jumpEmpty:
+            false
+        }
+    }
+
     var text: String {
         switch self {
         case .feedPostFailed(let handle): BipeStrings.groupPublicFeedFailed(handle)
@@ -298,6 +309,9 @@ final class ChatTimelineModel: ObservableObject {
     private var room: Room?
     private(set) var timeline: Timeline?
     private var items: [TimelineItem] = []
+    /// Row IDs of own messages that showed sending or failed in this life of the model (noteSendOutcomes).
+    private var sendingIds: Set<String> = []
+    private var failedSendIds: Set<String> = []
     /// Megolm sessions of undecryptable rows that already got their retries (retryUndecryptable).
     private var retriedUtdSessions: Set<String> = []
     private var utdRetryTask: Task<Void, Never>?
@@ -401,6 +415,8 @@ final class ChatTimelineModel: ObservableObject {
     func start() async {
         guard !started else { return }
         started = true
+        // Rating prompt: a sheet that waits for its settle delay never lands over a chat that just opened.
+        ChatRatingMoment.chatOpened()
         guard let room = try? session.client.getRoom(roomId: roomId) else { return }
         self.room = room
         // Spec threads notes: a group's main timeline hides thread replies; a DM shows them as plain messages.
@@ -1513,6 +1529,7 @@ final class ChatTimelineModel: ObservableObject {
         facts.showsOthersRead = !facts.isDm || ReadReceiptSetting.isOn
         trackSentEchoes()
         let built = TimelineRowBuilder.rows(items: items, facts: facts)
+        noteSendOutcomes(built.rows.compactMap(\.message))
         var builtRows = built.rows
         if !replyByLabels.isEmpty {
             for index in builtRows.indices where builtRows[index].message?.isOwn == true {
@@ -1536,6 +1553,24 @@ final class ChatTimelineModel: ObservableObject {
             }
         }
         loadMembers(built.unknownUsers)
+    }
+
+    /// Rating prompt (standards/ratings.md): an own message of this device that went from sending to sent is a
+    /// satisfaction candidate, and one that failed starts the quiet window. Messages that load from the server
+    /// never show sending, so history gives no event.
+    private func noteSendOutcomes(_ messages: [TimelineMessage]) {
+        for message in messages where message.isOwn {
+            switch message.sendState {
+            case .sending:
+                sendingIds.insert(message.id)
+            case .failed:
+                sendingIds.remove(message.id)
+                if failedSendIds.insert(message.id).inserted { ChatRatingMoment.sendFailed() }
+            case .sent:
+                failedSendIds.remove(message.id)
+                if sendingIds.remove(message.id) != nil { ChatRatingMoment.messageSent() }
+            }
+        }
     }
 
     /// Spec work-chat-bar reply: a local echo of this device that got its event ID goes to onSent once. Remote events
@@ -1653,6 +1688,7 @@ final class ChatTimelineModel: ObservableObject {
     }
 
     private func show(_ notice: TimelineNotice) {
+        if notice.isFailure { ChatRatingMoment.errorShown() }
         self.notice = notice
         noticeTask?.cancel()
         noticeTask = Task {
