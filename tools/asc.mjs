@@ -55,6 +55,8 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMain, REPO_ROOT } from './lib.mjs';
+import { unreleasedUpdates } from './changelog.mjs';
+import { splitBody } from '../vendor/factory/changelog.mjs';
 
 export const API = 'https://api.appstoreconnect.apple.com';
 export const INTERNAL_GROUP = 'Bipe team';
@@ -522,11 +524,25 @@ export const BETA_SOURCES = [STORE.appId, BETA.appId];
 // from the changelog tool, never from a constant or the listing file. Nobody writes release notes into
 // product/appstore.md. A build that stays internal keeps the fixed line BETA_TEXT.whatToTest.
 export const WHATS_NEW_LIMIT = 4000;
+// Tester notes: the iOS updates that are in no released build, newest first across all kinds (bipe-chat/bipe#1692).
+// The vendor tool's "next" is every update here (changelog/config.json "version": "none") and groups by kind, so
+// a trim would drop every fix. This reads Bipe's own build mapping (tools/changelog.mjs), which needs full git history.
+export function iosNotes(updates) {
+  return updates
+    .filter((u) => u.platforms.includes('ios'))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .map((u) => {
+      const { headline, detail } = splitBody(u.body);
+      const head = /[.!?]$/.test(headline) ? headline : `${headline}.`;
+      return `• ${head}${detail ? ` ${detail}` : ''}`;
+    })
+    .join('\n');
+}
 export function changelogNotes(root = REPO_ROOT) {
-  return execFileSync(process.execPath, [join(root, 'vendor/factory/changelog.mjs'), '--notes', 'next', '--plain'], { encoding: 'utf8', maxBuffer: 64 << 20 }).trim();
+  return iosNotes(unreleasedUpdates(root));
 }
 // Apple documents 4000 characters for the field; the OpenAPI file states no maximum (unverified, 4 December 2026).
-// "next" holds every update since the last release, newest first, so the trim keeps the newest lines.
+// The input is newest first (iosNotes), so the trim keeps the newest lines.
 export function trimNotes(text, limit = WHATS_NEW_LIMIT) {
   const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
   const kept = [];
