@@ -77,7 +77,9 @@ final class GroupCreateModel: ObservableObject {
                                                   preset: .privateChat,
                                                   invite: nil,
                                                   avatar: avatar,
-                                                  powerLevelContentOverride: GroupPeople.newGroupPowerLevels)
+                                                  powerLevelContentOverride: GroupPeople.newGroupPowerLevels,
+                                                  // A new member sees messages from the join on (bipe-chat/bipe#1069).
+                                                  historyVisibilityOverride: .joined)
             let roomId = try await session.client.createRoom(request: parameters)
             var allInvited = true
             var limited = false
