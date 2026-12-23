@@ -183,9 +183,13 @@ class RecoveryFlowModel(
         }
     }
 
-    /** Back: one screen up. False on recovery-start or while a kept recovery waits. */
-    fun back(): Boolean = when (_route.value) {
-        Route.START, Route.WAITING -> false
+    /**
+     * Back: one screen up. False on recovery-start or while a kept recovery waits. While the PIN is being checked,
+     * back does nothing (true): the answer would otherwise land on recovery-start and jump to recovery-waiting.
+     */
+    fun back(): Boolean = when {
+        _route.value == Route.START || _route.value == Route.WAITING -> false
+        _route.value == Route.PIN && _pinPhase.value == PinPhase.CHECKING -> true
         else -> {
             _route.value = Route.START
             true
