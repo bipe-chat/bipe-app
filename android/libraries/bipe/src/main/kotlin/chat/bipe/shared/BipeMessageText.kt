@@ -44,10 +44,44 @@ data class BipeMessageText(val runs: List<Run>) {
             return raw
         }
 
+        /** Compiled once: the timeline parses every loaded message on each update. */
+        private val linkRegex = Regex(BipeMessageFormatting.linkPattern, RegexOption.IGNORE_CASE)
+        private val phoneRegex = Regex(BipeMessageFormatting.phonePattern, RegexOption.IGNORE_CASE)
+
+        /**
+         * Which patterns (link, phone) can match at all, from one pass over the text: a link needs "@", "://" or
+         * "www.", a phone number needs "+", "(" or ten ASCII digits in a row. Most messages have none, and then no
+         * regex runs. A new form in bipe-shared's patterns needs its marker here.
+         */
+        internal fun candidates(text: String): Pair<Boolean, Boolean> {
+            var link = false
+            var phone = false
+            var digits = 0
+            var ws = 0
+            var colon = 0 // characters of "://" seen
+            for (c in text) {
+                digits = if (c in '0'..'9') digits + 1 else 0
+                if (digits >= 10 || c == '+' || c == '(') phone = true
+                if (c == '@' || (c == '.' && ws >= 3)) link = true
+                ws = if (c == 'w' || c == 'W') ws + 1 else 0
+                if (c == ':') {
+                    colon = 1
+                } else if (c == '/' && colon > 0) {
+                    colon += 1
+                    if (colon == 3) link = true
+                } else {
+                    colon = 0
+                }
+            }
+            return link to phone
+        }
+
         private fun linkify(runs: List<Run>): List<Run> = runs.flatMap { run ->
             if (run.link != null || run.code) return@flatMap listOf(run)
-            val candidates = listOf(BipeMessageFormatting.linkPattern, BipeMessageFormatting.phonePattern)
-                .flatMapIndexed { index, pattern -> Regex(pattern, RegexOption.IGNORE_CASE).findAll(run.text).map { it to index }.toList() }
+            val (mayLink, mayPhone) = candidates(run.text)
+            if (!mayLink && !mayPhone) return@flatMap if (run.text.isEmpty()) emptyList() else listOf(run)
+            val candidates = listOf(linkRegex.takeIf { mayLink }, phoneRegex.takeIf { mayPhone })
+                .flatMapIndexed { index, regex -> regex?.findAll(run.text)?.map { it to index }?.toList().orEmpty() }
                 .sortedWith(compareBy({ it.first.range.first }, { it.second }))
             val result = mutableListOf<Run>()
             var cursor = 0

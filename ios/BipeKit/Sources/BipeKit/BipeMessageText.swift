@@ -40,14 +40,45 @@ public struct BipeMessageText: Equatable, Sendable {
         return raw
     }
 
+    /// Compiled once: the timeline parses every loaded message on each update, on the main actor.
+    private static let linkRegex = try? NSRegularExpression(pattern: BipeMessageFormatting.linkPattern, options: .caseInsensitive)
+    private static let phoneRegex = try? NSRegularExpression(pattern: BipeMessageFormatting.phonePattern, options: .caseInsensitive)
+
+    /// Which patterns can match at all, from one pass over the bytes: a link needs "@", "://" or "www.",
+    /// a phone number needs "+", "(" or ten ASCII digits in a row. Most messages have none, and then no regex
+    /// runs. A new form in bipe-shared's patterns needs its marker here.
+    static func candidates(in text: String) -> (link: Bool, phone: Bool) {
+        var link = false
+        var phone = false
+        var digits = 0
+        var ws = 0
+        var colon = 0 // bytes of "://" seen
+        for byte in text.utf8 {
+            digits = byte &- UInt8(ascii: "0") < 10 ? digits + 1 : 0
+            if digits >= 10 || byte == UInt8(ascii: "+") || byte == UInt8(ascii: "(") { phone = true }
+            if byte == UInt8(ascii: "@") || (byte == UInt8(ascii: ".") && ws >= 3) { link = true }
+            ws = byte | 0x20 == UInt8(ascii: "w") ? ws + 1 : 0
+            if byte == UInt8(ascii: ":") {
+                colon = 1
+            } else if byte == UInt8(ascii: "/"), colon > 0 {
+                colon += 1
+                if colon == 3 { link = true }
+            } else {
+                colon = 0
+            }
+        }
+        return (link, phone)
+    }
+
     private static func linkify(_ runs: [Run]) -> [Run] {
-        let patterns = [BipeMessageFormatting.linkPattern, BipeMessageFormatting.phonePattern]
-        return runs.flatMap { run -> [Run] in
+        runs.flatMap { run -> [Run] in
             guard run.link == nil, !run.code else { return [run] }
+            let needs = candidates(in: run.text)
+            guard needs.link || needs.phone else { return run.text.isEmpty ? [] : [run] }
             let ns = run.text as NSString
             var candidates: [(NSRange, Int)] = []
-            for (index, pattern) in patterns.enumerated() {
-                guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { continue }
+            for (index, regex) in [needs.link ? linkRegex : nil, needs.phone ? phoneRegex : nil].enumerated() {
+                guard let regex else { continue }
                 for match in regex.matches(in: run.text, range: NSRange(location: 0, length: ns.length)) {
                     candidates.append((match.range, index))
                 }
