@@ -44,4 +44,11 @@ class MessageTextTest {
         assertThat(BipeMessageText.parse("fallback", "x".repeat(131073)).text).isEqualTo("fallback")
         assertThat(BipeMessageText.parse("fallback", "<div>".repeat(70) + "deep" + "</div>".repeat(70)).text).isEqualTo("fallback")
     }
+    /** The pass in front of the link and phone regexes: each form that can match gets through. */
+    @Test fun linkMarkers() {
+        for (text in listOf("a@b.co", "HTTP://x", "WwW.x")) assertWithMessage(text).that(BipeMessageText.candidates(text).first).isTrue()
+        for (text in listOf("+1      2", "(11) 3333-4444", "12345678901")) assertWithMessage(text).that(BipeMessageText.candidates(text).second).isTrue()
+        assertThat(BipeMessageText.candidates("Reunião às 17:30. Total: 45,90 w.o. 1/2")).isEqualTo(false to false)
+        assertThat(BipeMessageText.parse("").runs).isEmpty()
+    }
 }

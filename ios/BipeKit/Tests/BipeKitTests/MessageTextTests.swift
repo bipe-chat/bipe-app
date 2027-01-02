@@ -32,4 +32,12 @@ struct MessageTextTests {
         let deep = String(repeating: "<div>", count: 70) + "deep" + String(repeating: "</div>", count: 70)
         #expect(BipeMessageText(body: "fallback", html: deep).text == "fallback")
     }
+    /// The byte pass in front of the link and phone regexes: each form that can match gets through.
+    @Test func linkMarkers() {
+        for text in ["a@b.co", "HTTP://x", "WwW.x"] { #expect(BipeMessageText.candidates(in: text).link, "\(text)") }
+        for text in ["+1      2", "(11) 3333-4444", "12345678901"] { #expect(BipeMessageText.candidates(in: text).phone, "\(text)") }
+        let plain = BipeMessageText.candidates(in: "Reunião às 17:30. Total: 45,90 w.o. 1/2")
+        #expect(!plain.link && !plain.phone)
+        #expect(BipeMessageText(body: "").runs.isEmpty)
+    }
 }
